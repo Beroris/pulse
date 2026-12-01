@@ -1,10 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#8b4cf6"/>
-      <stop offset="1" stop-color="#6d28d9"/>
-    </linearGradient>
+    <linearGradient id="pulse-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f2f36"/><stop offset="1" stop-color="#19191d"/></linearGradient>
+    <linearGradient id="pulse-hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="pulse-mk" gradientUnits="userSpaceOnUse" x1="0" y1="230" x2="0" y2="800"><stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
   </defs>
-  <rect width="64" height="64" rx="14" fill="url(#g)"/>
-  <polyline points="12,36 22,36 27,22 33,46 38,30 42,36 52,36" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="72" y="72" width="880" height="880" rx="220" fill="url(#pulse-bg)"/>
+  <rect x="74" y="74" width="876" height="876" rx="218" stroke="#fff" stroke-opacity=".07" stroke-width="4"/>
+  <rect x="74" y="74" width="876" height="876" rx="218" stroke="url(#pulse-hi)" stroke-width="4"/>
+  <g transform="translate(512 512) scale(1.1) translate(-512 -512)">
+    <circle cx="264" cy="532" r="44" fill="url(#pulse-mk)"/>
+    <path d="M388 468L388 532" stroke="url(#pulse-mk)" stroke-width="88" stroke-linecap="round"/>
+    <path d="M512 290L512 600" stroke="#f4f4f5" stroke-width="88" stroke-linecap="round"/>
+    <path d="M636 516L636 716" stroke="url(#pulse-mk)" stroke-width="88" stroke-linecap="round"/>
+    <circle cx="760" cy="532" r="44" fill="url(#pulse-mk)"/>
+  </g>
 </svg>
