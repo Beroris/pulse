@@ -2,6 +2,7 @@ import "../../../assets/fonts/GeistVariable.ttf";
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { Icon, Button, Card } from "widgets.slint";
+import { MenuHost, Menus } from "menu.slint";
 import { Palette } from "std-widgets.slint";
 import { Sidebar } from "sidebar.slint";
 import { OverviewPage } from "overview.slint";
@@ -12,6 +13,7 @@ import { ServicesPage } from "services.slint";
 import { SettingsPage } from "settings.slint";
 export { CompactWindow, Tray } from "compact.slint";
 export { App, Theme, Icons }
+export { MenuEntry } from "menu.slint";
 
 export component MainWindow inherits Window {
     title: "Pulse";
@@ -20,7 +22,7 @@ export component MainWindow inherits Window {
     min-height: 480px;
     preferred-width: 1180px;
     preferred-height: 760px;
-    background: Theme.background;
+    background: Theme.sidebar;
     default-font-family: "Geist";
     default-font-size: Theme.body;
     forward-focus: keys;
@@ -61,6 +63,18 @@ export component MainWindow inherits Window {
             Sidebar { }
             Rectangle {
                 horizontal-stretch: 1;
+                // The page layer, as in Windows 11's own apps: a lighter sheet over the window base
+                // with a rounded corner by the sidebar. Its right and bottom edges run off the window.
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width + 2px;
+                    height: parent.height + 2px;
+                    background: Theme.background;
+                    border-top-left-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: Theme.card-edge;
+                }
                 if App.page == 0: OverviewPage { }
                 processes := ProcessesPage { visible: App.page == 1; }
                 if App.page == 2: PerformancePage { }
@@ -77,8 +91,8 @@ export component MainWindow inherits Window {
         y: root.height - self.height - 20px;
         width: min(root.width - 80px, nl.preferred-width);
         height: nl.preferred-height;
-        border-radius: Theme.radius-small;
-        background: Theme.dark ? #26262b : #ffffff;
+        border-radius: Theme.radius;
+        background: Theme.dark ? #1f1f1f : #ffffff;
         border-width: 1px;
         border-color: Theme.edge;
         drop-shadow-blur: 18px;
@@ -99,6 +113,43 @@ export component MainWindow inherits Window {
         }
     }
 
+    // The open menu, over everything but a dialog.
+    if Menus.open: MenuHost {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        closed => {
+            if App.page == 1 { processes.focus-table(); } else { keys.focus(); }
+        }
+        chosen(id, value) => {
+            // Processes
+            if id == "end" { App.end-selected(); }
+            if id == "force-end" { App.force-end-selected(); }
+            if id == "priority" { App.set-priority(value); }
+            if id == "services" { App.go-to-services(); }
+            if id == "details" { App.show-details(); }
+            if id == "location" { App.open-location(); }
+            if id == "properties" { App.file-properties(); }
+            if id == "copy" { App.copy(value); }
+            if id == "column" { App.column-toggled(value); }
+            if id == "reset-columns" { App.columns-reset(); }
+            if id == "memory-in-mb" { App.memory-in-mb = !App.memory-in-mb; App.setting-bool("memory-in-mb", App.memory-in-mb); }
+            if id == "friendly" { App.friendly-names = !App.friendly-names; App.friendly-changed(App.friendly-names); }
+            // Startup apps
+            if id == "startup-toggle" { App.startup-toggle(App.startup-selected, !App.startup-enabled); }
+            if id == "startup-location" { App.startup-open-location(); }
+            if id == "startup-properties" { App.startup-properties(); }
+            if id == "startup-reset-columns" { App.startup-columns-reset(); }
+            // Services
+            if id == "service-start" { App.service-start(); }
+            if id == "service-stop" { App.service-stop(); }
+            if id == "service-restart" { App.service-restart(); }
+            if id == "service-process" { App.service-go-to-process(); }
+            if id == "service-reset-columns" { App.service-columns-reset(); }
+        }
+    }
+
     // Confirmation dialog.
     if App.dialog-open: Rectangle {
         background: Theme.scrim;
@@ -108,35 +159,49 @@ export component MainWindow inherits Window {
             y: max(20px, (root.height - self.height) / 2 - 20px);
             width: min(root.width - 60px, 460px);
             height: dl.preferred-height;
+            clip: true;
+            background: Theme.dark ? #1c1c1c : #ffffff;
             drop-shadow-blur: 30px;
             drop-shadow-color: #00000070;
             border-width: 1px;
             border-color: Theme.edge;
+            // Laid out like Windows' own dialogs: the question on top, the buttons on a band below,
+            // sharing its width.
             dl := VerticalLayout {
-                padding: 22px;
-                spacing: 12px;
-                Text { text: App.dialog-title; color: Theme.text; font-size: 17px; font-weight: 600; wrap: word-wrap; }
-                if App.dialog-body != "": Text { text: App.dialog-body; color: Theme.secondary; font-size: Theme.body; wrap: word-wrap; }
-                if App.dialog-lines.length > 0: Rectangle {
-                    border-radius: Theme.radius-small;
-                    background: Theme.raised;
-                    height: lines.preferred-height;
-                    lines := VerticalLayout {
-                        padding: 10px;
-                        spacing: 2px;
-                        for l in App.dialog-lines: Text { text: l; color: Theme.text; font-size: Theme.small; overflow: elide; }
+                VerticalLayout {
+                    padding: 24px;
+                    padding-bottom: 22px;
+                    spacing: 12px;
+                    Text { text: App.dialog-title; color: Theme.text; font-size: 18px; font-weight: 600; wrap: word-wrap; }
+                    if App.dialog-body != "": Text { text: App.dialog-body; color: Theme.secondary; font-size: Theme.body; wrap: word-wrap; }
+                    if App.dialog-lines.length > 0: Rectangle {
+                        border-radius: Theme.radius-small;
+                        background: Theme.raised;
+                        height: lines.preferred-height;
+                        lines := VerticalLayout {
+                            padding: 10px;
+                            spacing: 2px;
+                            for l in App.dialog-lines: Text { text: l; color: Theme.text; font-size: Theme.small; overflow: elide; }
+                        }
                     }
                 }
-                HorizontalLayout {
-                    padding-top: 6px;
-                    spacing: 8px;
-                    alignment: end;
-                    Button { text: App.dialog-cancel; clicked => { App.dialog-cancelled(); } }
-                    confirm := Button {
-                        text: App.dialog-confirm;
-                        icon: App.dialog-shield ? Icons.shield : "";
-                        kind: App.dialog-danger ? 2 : 1;
-                        clicked => { App.dialog-confirmed(); }
+                Rectangle {
+                    background: Theme.sidebar;
+                    height: foot.preferred-height;
+                    Rectangle { y: 0; height: 1px; background: Theme.card-edge; }
+                    foot := HorizontalLayout {
+                        padding: 24px;
+                        padding-top: 20px;
+                        padding-bottom: 20px;
+                        spacing: 8px;
+                        confirm := Button {
+                            horizontal-stretch: 1;
+                            text: App.dialog-confirm;
+                            icon: App.dialog-shield ? Icons.shield : "";
+                            kind: App.dialog-danger ? 2 : 1;
+                            clicked => { App.dialog-confirmed(); }
+                        }
+                        Button { horizontal-stretch: 1; text: App.dialog-cancel; clicked => { App.dialog-cancelled(); } }
                     }
                 }
             }

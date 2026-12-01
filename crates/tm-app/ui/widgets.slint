@@ -47,11 +47,13 @@ export component Button inherits Rectangle {
     accessible-label: text != "" ? text : tip;
     accessible-enabled: enabled;
     accessible-action-default => { if enabled { clicked(); } }
-    property <color> fill: kind == 1 ? Theme.accent : kind == 2 ? Theme.danger : kind == 3 ? transparent : Theme.raised;
+    property <color> fill: kind == 1 ? Theme.accent : kind == 2 ? Theme.danger : kind == 3 ? transparent : Theme.control;
     property <color> ink: kind == 1 ? Theme.on-accent : kind == 2 ? (Theme.dark ? #1a0505 : #ffffff) : Theme.text;
-    background: !enabled ? (kind == 3 ? transparent : Theme.raised) : ta.pressed ? fill.mix(Theme.text, 0.82) : ta.has-hover ? (kind == 3 ? Theme.hover : fill.mix(Theme.text, 0.9)) : fill;
-    border-width: kind == 0 && !Theme.dark ? 1px : 0px;
-    border-color: Theme.edge;
+    // Windows' buttons: a standing fill with a hairline edge; accent and danger ones fade a little
+    // under the pointer rather than lighten.
+    background: !enabled ? (kind == 3 ? transparent : kind == 0 ? Theme.control : fill.with-alpha(0.5)) : kind == 3 ? (ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent) : kind == 0 ? (ta.pressed ? Theme.control-pressed : ta.has-hover ? Theme.control-hover : fill) : fill.with-alpha(ta.pressed ? 0.8 : ta.has-hover ? 0.9 : 1);
+    border-width: kind == 0 ? 1px : 0px;
+    border-color: Theme.control-edge;
     opacity: enabled ? 1 : 0.45;
     animate background { duration: Theme.quick; }
     lay := HorizontalLayout {
@@ -142,26 +144,30 @@ export component Toggle inherits Rectangle {
     forward-focus: fs;
     property <bool> keyed;
     width: 40px;
-    height: 22px;
-    border-radius: 11px;
+    height: 20px;
+    border-radius: 10px;
     accessible-role: switch;
     accessible-checkable: true;
     accessible-checked: checked;
     accessible-label: label;
     accessible-action-default => { if enabled { checked = !checked; toggled(checked); } }
-    background: checked ? Theme.accent : Theme.dark ? #3a3a40 : #c8c8d0;
+    // Windows' switch: an outline with a small knob when off, filled with the accent when on.
+    background: checked ? (tta.has-hover ? Theme.accent.with-alpha(0.9) : Theme.accent) : tta.has-hover ? Theme.hover : transparent;
+    border-width: checked ? 0px : 1px;
+    border-color: Theme.secondary;
     opacity: enabled ? 1 : 0.45;
     animate background { duration: Theme.calm; }
     knob := Rectangle {
-        width: 16px;
-        height: 16px;
-        border-radius: 8px;
-        y: 3px;
-        x: root.checked ? root.width - self.width - 3px : 3px;
-        background: root.checked ? Theme.on-accent : #ffffff;
-        animate x { duration: Theme.calm; easing: ease-out; }
+        property <length> d: tta.pressed ? 14px : tta.has-hover ? 14px : 12px;
+        width: d;
+        height: d;
+        border-radius: d / 2;
+        y: (root.height - self.height) / 2;
+        x: root.checked ? root.width - self.width - 4px : 4px;
+        background: root.checked ? Theme.on-accent : Theme.secondary;
+        animate x, width, height { duration: Theme.calm; easing: ease-out; }
     }
-    TouchArea {
+    tta := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { fs.focus(); root.checked = !root.checked; root.toggled(root.checked); }
@@ -196,10 +202,10 @@ export component Segmented inherits Rectangle {
         padding: 3px;
         spacing: 2px;
         for o[i] in root.options: Rectangle {
-            border-radius: 6px;
-            background: i == root.selected ? (Theme.dark ? #34343a : #ffffff) : ota.has-hover ? Theme.hover : transparent;
-            drop-shadow-blur: i == root.selected && !Theme.dark ? 2px : 0px;
-            drop-shadow-color: #00000022;
+            border-radius: 4px;
+            background: i == root.selected ? (Theme.dark ? #303030 : #ffffff) : ota.has-hover ? Theme.hover : transparent;
+            border-width: i == root.selected ? 1px : 0px;
+            border-color: Theme.control-edge;
             accessible-role: tab;
             accessible-label: o;
             accessible-item-selected: i == root.selected;
@@ -243,12 +249,21 @@ export component SearchBox inherits Rectangle {
     callback escape();
     callback down();
     forward-focus: input;
-    height: 34px;
+    height: 32px;
     border-radius: Theme.radius-small;
-    background: Theme.field;
+    // Windows' text box: darker while typing in it, with the accent line along its foot.
+    background: input.has-focus ? Theme.field-focus : sta.has-hover ? Theme.control-hover : Theme.field;
     border-width: 1px;
-    border-color: input.has-focus ? Theme.accent : Theme.divider;
-    animate border-color { duration: Theme.quick; }
+    border-color: Theme.control-edge;
+    animate background { duration: Theme.quick; }
+    sta := TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+    Rectangle {
+        y: parent.height - self.height;
+        height: input.has-focus ? 2px : 1px;
+        x: root.border-radius / 2;
+        width: parent.width - root.border-radius;
+        background: input.has-focus ? Theme.accent : Theme.edge;
+    }
     public function focus-input() { input.focus(); input.select-all(); }
     HorizontalLayout {
         padding-left: 10px;
@@ -310,9 +325,9 @@ export component Select inherits Rectangle {
     height: 32px;
     min-width: 140px;
     border-radius: Theme.radius-small;
-    background: ta.has-hover ? Theme.raised.mix(Theme.text, 0.94) : Theme.raised;
-    border-width: Theme.dark ? 0px : 1px;
-    border-color: Theme.edge;
+    background: ta.pressed ? Theme.control-pressed : ta.has-hover ? Theme.control-hover : Theme.control;
+    border-width: 1px;
+    border-color: Theme.control-edge;
     accessible-role: combobox;
     accessible-label: label;
     accessible-value: options[selected];
@@ -356,8 +371,8 @@ export component Select inherits Rectangle {
         y: root.height + 4px;
         width: max(root.width, 180px);
         Rectangle {
-            background: Theme.card;
-            border-radius: Theme.radius-small;
+            background: Theme.dark ? #1f1f1f : #f9f9f9;
+            border-radius: Theme.radius;
             border-width: 1px;
             border-color: Theme.edge;
             drop-shadow-blur: 16px;
@@ -366,7 +381,7 @@ export component Select inherits Rectangle {
                 padding: 4px;
                 for o[i] in root.options: Rectangle {
                     height: 30px;
-                    border-radius: 6px;
+                    border-radius: Theme.radius-small;
                     background: ita.has-hover ? Theme.hover : i == root.selected ? Theme.accent-soft : transparent;
                     HorizontalLayout {
                         padding-left: 10px;
@@ -390,8 +405,8 @@ export component Select inherits Rectangle {
 export component Card inherits Rectangle {
     background: Theme.card;
     border-radius: Theme.radius;
-    border-width: Theme.dark ? 0px : 1px;
-    border-color: Theme.divider;
+    border-width: 1px;
+    border-color: Theme.card-edge;
 }
 
 export component Badge inherits Rectangle {
@@ -424,8 +439,8 @@ export component Graph inherits Rectangle {
     in property <bool> framed: true;
     in property <length> line: 1.5px;
     clip: true;
-    border-radius: framed ? 8px : 0px;
-    background: framed ? (Theme.dark ? #151518 : #fbfbfd) : transparent;
+    border-radius: framed ? Theme.radius-small : 0px;
+    background: framed ? (Theme.dark ? #161616 : #fbfbfb) : transparent;
     border-width: framed ? 1px : 0px;
     border-color: Theme.divider;
     if grid: Rectangle {
@@ -434,7 +449,7 @@ export component Graph inherits Rectangle {
             y: root.height * (k + 1) / 4;
             width: root.width;
             height: 1px;
-            background: Theme.divider.with-alpha(0.6);
+            background: Theme.divider;
         }
     }
     if data.width > 0: Path {

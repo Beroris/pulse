@@ -140,6 +140,8 @@ export component HeaderCell inherits Rectangle {
     // The edge was grabbed; the table may need to fix other widths before this one changes.
     callback resize-started;
     callback resized(length);
+    // Right-clicked, at this point in the window.
+    callback context(length, length);
     height: row-height;
     background: ta.has-hover && root.sortable ? Theme.hover : transparent;
     accessible-role: button;
@@ -177,9 +179,13 @@ export component HeaderCell inherits Rectangle {
         }
     }
     ta := TouchArea {
-        enabled: root.sortable;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        mouse-cursor: root.sortable ? pointer : default;
+        clicked => { if root.sortable { root.clicked(); } }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
     }
     if root.resizable: Rectangle {
         // Inside the cell: the next cell is drawn on top and would take the pointer.

@@ -126,7 +126,7 @@ export component SettingsPage inherits Rectangle {
                 title: "Window";
                 SettingRow {
                     title: "Open on";
-                    Select { label: "Start page"; options: ["Overview", "Processes", "Performance", "Startup", "Services"]; selected <=> App.start-page-index; changed(i) => { App.setting-int("start-page", i); } }
+                    Select { label: "Start page"; options: ["Overview", "Processes", "Performance", "Startup apps", "Services"]; selected <=> App.start-page-index; changed(i) => { App.setting-int("start-page", i); } }
                 }
                 Divider { }
                 SettingRow {

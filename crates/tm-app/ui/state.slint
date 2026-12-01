@@ -1,3 +1,4 @@
+import { MenuEntry } from "menu.slint";
 import { GraphData, StatData, CardData, InsightData, CellData, ProcRowData, ColumnData, DeviceData, PerfGraph, Segment, StartupRow, ServiceRow, Swatch } from "types.slint";
 
 // Everything the main window shows and every action it can take. The controller fills the `in`
@@ -34,6 +35,8 @@ export global App {
     in-out property <bool> memory-in-mb;
     in property <[string]> column-choices;
     in property <[bool]> column-on;
+    // The same, as the entries of the Columns submenu.
+    in property <[MenuEntry]> column-menu;
     in property <int> selection-count;
     in property <bool> selection-can-end;
     in property <bool> selection-has-path;

@@ -54,9 +54,12 @@ fn main() {
     let background = args.iter().any(|a| a == "--background");
     let startup_page = args.iter().any(|a| a.eq_ignore_ascii_case("/startup"));
 
-    let mut claimed = instance::claim();
-    let mut replacing = args.iter().any(|a| a == "--replace");
-    if claimed.is_none() && !background && util::is_elevated() {
+    // A debug build started with PULSE_DEV set runs beside an installed copy, for trying out
+    // changes: it never claims the single-instance mutex, takes over or opens the command window.
+    let dev = cfg!(debug_assertions) && std::env::var_os("PULSE_DEV").is_some();
+    let mut claimed = if dev { None } else { instance::claim() };
+    let mut replacing = !dev && args.iter().any(|a| a == "--replace");
+    if !dev && claimed.is_none() && !background && util::is_elevated() {
         // Started as administrator (Run as administrator on a shortcut, or Ctrl+Shift+Esc) while a
         // copy without it runs. Bringing that one forward would leave FPS and the CPU sensor
         // asking for administrator rights, so take its place, as the sidebar's button does.
@@ -76,14 +79,19 @@ fn main() {
             }
         }
     }
-    let Some(_instance) = claimed else {
-        // Already running: a sign-in launch has nothing to add, anything else brings it forward.
-        if !background {
-            instance::send(if startup_page { "startup" } else { "show" }, 3000);
-        }
-        return;
+    let _instance = if dev {
+        None
+    } else {
+        let Some(held) = claimed else {
+            // Already running: a sign-in launch has nothing to add, anything else brings it forward.
+            if !background {
+                instance::send(if startup_page { "startup" } else { "show" }, 3000);
+            }
+            return;
+        };
+        instance::listen();
+        Some(held)
     };
-    instance::listen();
 
     let platform = tm_app::Platform {
         sampler: Box::new(sampler::WinSampler::new()),

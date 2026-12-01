@@ -12,12 +12,12 @@ It's part of the Bero suite, next to Prism, Orbit and Spotlight: same font, same
 - **Processes.** Grouped into apps, background processes and Windows processes, or shown as a parent/child tree, or as a flat list. Sort by any column, pick from 18 columns (GPU engine, command line, publisher, commit size and more), resize them, search as you type. Double-click a row for its details in any view. Memory reads as 2.03 GB, or as 2,080.4 MB if you'd rather every row compared in one unit. Rows hold still while your pointer is over the table, so the thing you're about to click doesn't jump away.
 - **End task, gently.** End task asks a program to close the way its own close button would, so it can offer to save your work. If it doesn't close, you're told, and **Force end** is a separate, clearly marked step. Processes that would crash or sign you out of Windows (csrss, wininit, lsass and friends) are refused outright, and the check is repeated right before acting.
 - **Performance.** Graphs and the numbers behind them for each CPU (overall or per core), memory (in use, committed, cached, pools, speed, slots), every GPU and its engines, every disk (active time, response time, read and write speed) and every network adapter. The memory view can also clear the standby list, with an honest note about what that costs.
-- **Startup.** Everything that starts when you sign in: both Run keys, both Startup folders and Store apps' startup tasks. Sort and resize the columns, and filter by enabled or disabled and by where each one is registered. Disabling uses the same switch Windows Task Manager and Settings use, so nothing is ever deleted and you can turn it back on from any of the three.
+- **Startup apps.** Everything that starts when you sign in: both Run keys, both Startup folders and Store apps' startup tasks. Sort and resize the columns, and filter by enabled or disabled and by where each one is registered. Disabling uses the same switch Windows Task Manager and Settings use, so nothing is ever deleted and you can turn it back on from any of the three.
 - **Services.** Start, stop and restart services and change their startup type, with a clear warning on the ones Windows relies on. Sort and resize the columns, and filter by running or stopped and by startup type.
 - **Compact monitor.** A small, rounded, always-on-top readout of the numbers you pick: FPS, CPU (with its temperature, when it can be read), memory, GPU and its temperature, GPU memory, disk and network. Make it see-through, or let clicks pass straight through it to whatever is underneath. While only the monitor is showing, the main window isn't drawn at all.
 - **FPS.** The frame rate of the app in front, counted from the same Windows graphics events Xbox Game Bar and PresentMon use. It works for DirectX 9 to 12, Vulkan and OpenGL games, and for browsers. Windows only allows it for programs running as administrator, so use **Run as administrator** in the sidebar, or start Pulse that way: it takes over from a copy that's running without it. The counting only runs while FPS is on screen.
 - **Tray.** Optional. Close to the tray, minimise to the tray, or let the window close the app like any other.
-- **Ctrl+Shift+Esc.** Optional. Turn on **Open with Ctrl+Shift+Esc** in Settings and Pulse opens wherever Task Manager would: Ctrl+Shift+Esc, the taskbar's menu, Ctrl+Alt+Del and `taskmgr`. Windows' links to Task Manager's startup apps open Pulse's Startup page. See [Opening with Ctrl+Shift+Esc](#opening-with-ctrlshiftesc) for how it works and how to undo it by hand.
+- **Ctrl+Shift+Esc.** Optional. Turn on **Open with Ctrl+Shift+Esc** in Settings and Pulse opens wherever Task Manager would: Ctrl+Shift+Esc, the taskbar's menu, Ctrl+Alt+Del and `taskmgr`. Windows' links to Task Manager's startup apps open Pulse's Startup apps page. See [Opening with Ctrl+Shift+Esc](#opening-with-ctrlshiftesc) for how it works and how to undo it by hand.
 - **No admin prompt to start.** It runs with your normal rights. When something needs admin rights (ending a process another user owns, stopping a service), it asks Windows for them for that one action only, through the usual UAC prompt.
 - **Honest numbers.** If Windows doesn't report something on your PC, such as a temperature or a GPU's memory, it says so instead of showing a zero. CPU temperature is the usual one: Windows only reports it on PCs whose firmware has an ACPI thermal zone, which many desktop boards don't.
 - **CPU temperature and power, through PawnIO.** Reading the CPU's own sensor takes a kernel driver. This app won't install one, but if [PawnIO](https://pawnio.eu) is already there (LibreHardwareMonitor and OpenRGB install it, for example), Pulse uses it when you run it as administrator. That gives the CPU's temperature (Tctl on Ryzen) and its package power. PawnIO is signed, and it runs only signed modules that each allow a fixed list of reads. The two modules used here are built in, and only their read functions are called.
@@ -28,7 +28,7 @@ It's part of the Bero suite, next to Prism, Orbit and Spotlight: same font, same
 
 | Key | What it does |
 |---|---|
-| Ctrl+1 … Ctrl+5 | Overview, Processes, Performance, Startup, Services |
+| Ctrl+1 … Ctrl+5 | Overview, Processes, Performance, Startup apps, Services |
 | Ctrl+, | Settings |
 | Ctrl+F | Search processes |
 | Ctrl+M | Compact monitor |
@@ -47,7 +47,7 @@ In the process table:
 | Ctrl+A / Ctrl+C | Select all / copy details |
 | Esc | Back to the search box |
 
-Right-click a process for priority, its services, its file location and properties, and copying its name, PID, path or command line. Drag a column's edge to resize it. Only that column changes, and the table scrolls sideways if it gets wider than the window. **Reset column widths** is in the ⋯ menu here, and in the header's right-click menu on Startup and Services.
+Right-click a process for priority, its services, its file location and properties, and copying its name, PID, path or command line. Right-click a column header or a section heading for the columns and the table's other options. Drag a column's edge to resize it. Only that column changes, and the table scrolls sideways if it gets wider than the window. **Reset column widths** is in the ⋯ menu and those right-click menus here, and in the right-click menus on Startup apps and Services.
 
 ## Install
 

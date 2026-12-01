@@ -1,0 +1,570 @@
+// The app's own menus: drawn in the window like the rest of the interface, rather than Slint's
+// stock ones, which can't be styled. A page fills `Menus` and opens it at a point; `MenuHost`, at
+// the top of the main window, draws it and reports the item picked. Submenus open to the side.
+
+import { Theme, Icons } from "theme.slint";
+import { Icon } from "widgets.slint";
+import { ScrollView } from "table.slint";
+
+export struct MenuEntry {
+    // What the item does, handed back when it's picked, with `value` for items that share an id.
+    id: string,
+    value: int,
+    title: string,
+    icon: string,
+    // A shortcut that does the same, shown on the right ("Del", "Ctrl+C").
+    keys: string,
+    // Shown but can't be picked.
+    off: bool,
+    // A separator line rather than an item.
+    line: bool,
+    danger: bool,
+    // 0 a plain item, 1 can be ticked and isn't, 2 ticked.
+    check: int,
+    // 0 none; n opens `Menus.subs[n - 1]` to the side.
+    sub: int,
+}
+
+export global Menus {
+    in-out property <bool> open;
+    in-out property <[MenuEntry]> items;
+    in-out property <[[MenuEntry]]> subs;
+    // Where it opens, in window coordinates: its top-left corner, or with `from-right` its
+    // top-right corner (under a button at the right of a toolbar).
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <bool> from-right;
+    // Opened from the keyboard: the first item starts highlighted.
+    in-out property <bool> keyed;
+
+    public function show(items: [MenuEntry], subs: [[MenuEntry]], x: length, y: length) {
+        self.items = items;
+        self.subs = subs;
+        self.x = x;
+        self.y = y;
+        self.from-right = false;
+        self.keyed = false;
+        self.open = true;
+    }
+    public function show-under(items: [MenuEntry], subs: [[MenuEntry]], right: length, y: length) {
+        self.show(items, subs, right, y);
+        self.from-right = true;
+    }
+
+    // Whether `i` is an item that can be highlighted.
+    public pure function usable(list: [MenuEntry], i: int) -> bool {
+        return i >= 0 && i < list.length && !list[i].line && !list[i].off;
+    }
+
+    // The next item that can be highlighted, `dir` (1 or -1) away from `from`, wrapping round.
+    // Unrolled: menus never have more than a few lines or dimmed items in a row.
+    public pure function next-item(list: [MenuEntry], from: int, dir: int) -> int {
+        let n = list.length;
+        if n == 0 { return -1; }
+        let a = Math.mod(from + dir + n * 8, n);
+        if self.usable(list, a) { return a; }
+        let b = Math.mod(from + dir * 2 + n * 8, n);
+        if self.usable(list, b) { return b; }
+        let c = Math.mod(from + dir * 3 + n * 8, n);
+        if self.usable(list, c) { return c; }
+        let d = Math.mod(from + dir * 4 + n * 8, n);
+        if self.usable(list, d) { return d; }
+        let e = Math.mod(from + dir * 5 + n * 8, n);
+        if self.usable(list, e) { return e; }
+        let f = Math.mod(from + dir * 6 + n * 8, n);
+        if self.usable(list, f) { return f; }
+        return -1;
+    }
+}
+
+component MenuRow inherits Rectangle {
+    in property <MenuEntry> entry;
+    in property <bool> current;
+    // The submenu this item opens is showing.
+    in property <bool> expanded;
+    // The pointer is over the item, at this point in the window.
+    callback hovered(length, length);
+    callback picked;
+    height: entry.line ? 9px : 32px;
+    // Wide enough for its words: the panel takes the widest row.
+    preferred-width: entry.line ? 0px : content.preferred-width;
+    accessible-role: list-item;
+    accessible-label: entry.title;
+    accessible-enabled: !entry.off;
+    accessible-checkable: entry.check != 0;
+    accessible-checked: entry.check == 2;
+    accessible-item-selected: current;
+    accessible-action-default => { if !entry.off { picked(); } }
+    Rectangle {
+        visible: root.entry.line;
+        x: -4px;
+        width: parent.width + 8px;
+        height: 1px;
+        background: Theme.divider;
+    }
+    fill := Rectangle {
+        visible: !root.entry.line;
+        border-radius: Theme.radius-small;
+        background: transparent;
+    }
+    // The highlight arrives at once and fades when the pointer moves on.
+    states [
+        lit when root.current || root.expanded: {
+            fill.background: ta.pressed ? Theme.hover : Theme.selection;
+            out {
+                animate fill.background { duration: Theme.quick; easing: ease-out; }
+            }
+        }
+    ]
+    content := HorizontalLayout {
+        visible: !root.entry.line;
+        opacity: root.entry.off ? 0.4 : 1;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 12px;
+        // A tick for items that can be ticked, otherwise the item's own icon.
+        Rectangle {
+            width: 16px;
+            Icon {
+                visible: root.entry.check == 2;
+                d: Icons.check;
+                size: 16px;
+                weight: 1.9px;
+                color: Theme.accent;
+            }
+            Icon {
+                visible: root.entry.check == 0 && root.entry.icon != "";
+                d: root.entry.icon;
+                size: 16px;
+                color: root.entry.danger ? Theme.danger : Theme.secondary;
+            }
+        }
+        Text {
+            text: root.entry.title;
+            color: root.entry.danger ? Theme.danger : Theme.text;
+            font-size: Theme.body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Text {
+            text: root.entry.keys;
+            color: Theme.tertiary;
+            font-size: Theme.small;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+        }
+        Rectangle {
+            width: root.entry.sub > 0 ? 14px : 0px;
+            Icon {
+                visible: root.entry.sub > 0;
+                d: Icons.chevron-right;
+                size: 14px;
+                color: Theme.secondary;
+            }
+        }
+    }
+    ta := TouchArea {
+        enabled: !root.entry.line && !root.entry.off;
+        function report() {
+            root.hovered(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+        changed has-hover => { if self.has-hover { self.report(); } }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.move { self.report(); }
+        }
+        clicked => { root.picked(); }
+    }
+}
+
+component MenuPanel inherits Rectangle {
+    in property <[MenuEntry]> entries;
+    in property <int> current: -1;
+    in property <int> expanded: -1;
+    // Taller menus than the room (the Columns list in a small window) scroll.
+    in property <length> max-h: 10000px;
+    // Fades in when this turns true, moving the last few pixels from `slide-x`, `slide-y`. The
+    // fade only runs if the panel was drawn hidden first: Slint animates a change to a value it
+    // has already shown, not the first value. So a hidden panel stays in the scene, see-through.
+    in property <bool> shown: true;
+    in property <length> slide-x;
+    in property <length> slide-y;
+    // The pointer is over a row: the row, the pointer in the window, the row's top in the window.
+    callback hovered(int, length, length, length);
+    // The pointer is in the panel but on no item: a line, a greyed item, the edge. Where, in the
+    // window.
+    callback strayed(length, length);
+    // A row was picked: the row and its top in the window.
+    callback picked(int, length);
+    width: max(224px, lay.preferred-width);
+    height: min(lay.preferred-height, max-h);
+    accessible-role: list;
+    body := Rectangle {
+        x: root.slide-x;
+        y: root.slide-y;
+        width: root.width;
+        height: root.height;
+        opacity: 0;
+        border-radius: Theme.radius;
+        background: Theme.dark ? #1f1f1f : #f9f9f9;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: Theme.dark ? #00000090 : #00000030;
+        // Clicks between the items stay in the menu.
+        TouchArea {
+            enabled: root.shown;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.move {
+                    root.strayed(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+        sv := ScrollView {
+            visible: root.shown;
+            content-width: self.visible-width;
+            content-height: lay.preferred-height;
+            lay := VerticalLayout {
+                width: sv.visible-width;
+                padding: 4px;
+                spacing: 0px;
+                for e[i] in root.entries: row := MenuRow {
+                    entry: e;
+                    current: i == root.current;
+                    expanded: i == root.expanded;
+                    hovered(px, py) => { root.hovered(i, px, py, root.absolute-position.y + row.y + sv.content-y); }
+                    picked => { root.picked(i, root.absolute-position.y + row.y + sv.content-y); }
+                }
+            }
+        }
+    }
+    states [
+        open when root.shown: {
+            body.opacity: 1;
+            body.x: 0px;
+            body.y: 0px;
+            in {
+                animate body.opacity, body.x, body.y { duration: Theme.quick; easing: ease-out; }
+            }
+        }
+    ]
+}
+
+export component MenuHost inherits Rectangle {
+    // An item was picked: its id and value. The menu has already closed.
+    callback chosen(string, int);
+    // The menu closed, by a pick or otherwise.
+    callback closed();
+
+    // The highlighted item in the menu and in the open submenu, and which item's submenu is open.
+    property <int> cur: Menus.keyed ? Menus.next-item(Menus.items, -1, 1) : -1;
+    property <int> sub-cur: -1;
+    property <int> sub-of: -1;
+    // Top of the row the open submenu belongs to, in the window.
+    property <length> sub-top;
+    property <[MenuEntry]> sub-entries: sub-of >= 0 && Menus.items[sub-of].sub > 0 ? Menus.subs[Menus.items[sub-of].sub - 1] : [];
+    // The item whose submenu opens once the pointer has rested on it a moment.
+    property <int> want: -1;
+    property <length> want-top;
+
+    // Aiming. Moving from an item to its submenu crosses the items in between, and so does
+    // coming back from the submenu to its item. While the pointer is inside the wedge between
+    // where it set off (the anchor) and where it is heading, and still making headway, the
+    // items it crosses are passed over and the submenu stays.
+    // The anchor: the pointer's last place on the item whose submenu is open, or in the submenu.
+    property <length> ax;
+    property <length> ay;
+    property <bool> from-sub;
+    // The pointer's last place and the one before, a few pixels apart: which way it is moving.
+    property <bool> tracked;
+    property <length> p0x;
+    property <length> p0y;
+    property <length> p1x;
+    property <length> p1y;
+    // The item passed over that way. It takes over if the pointer stops on it.
+    property <int> held: -1;
+    property <length> held-top;
+    property <bool> ready;
+    property <bool> sub-right: main.x + main.width - 4px + sub.width <= root.width - 8px;
+    property <length> edge-x: sub-right ? sub.x : sub.x + sub.width;
+
+    public function close() {
+        Menus.open = false;
+        root.closed();
+    }
+    function pick(list: [MenuEntry], i: int, top: length) {
+        if !Menus.usable(list, i) { return; }
+        if list[i].sub > 0 {
+            root.open-sub(i, top);
+            root.sub-cur = Menus.next-item(root.sub-entries, -1, 1);
+            return;
+        }
+        let id = list[i].id;
+        let value = list[i].value;
+        root.close();
+        root.chosen(id, value);
+    }
+    function open-sub(i: int, top: length) {
+        open-timer.running = false;
+        aim-timer.running = false;
+        root.want = -1;
+        root.held = -1;
+        root.cur = i;
+        root.sub-of = i;
+        root.sub-top = top;
+        root.sub-cur = -1;
+        root.anchor(root.p0x, root.p0y, false);
+    }
+    function close-sub() {
+        open-timer.running = false;
+        aim-timer.running = false;
+        root.want = -1;
+        root.held = -1;
+        root.sub-of = -1;
+        root.sub-cur = -1;
+    }
+    function track(px: length, py: length) {
+        if !root.tracked {
+            root.tracked = true;
+            root.p0x = px;
+            root.p0y = py;
+            root.p1x = px;
+            root.p1y = py;
+        } else if abs((px - root.p0x) / 1px) + abs((py - root.p0y) / 1px) >= 6 {
+            root.p1x = root.p0x;
+            root.p1y = root.p0y;
+            root.p0x = px;
+            root.p0y = py;
+        }
+    }
+    function anchor(px: length, py: length, in-sub: bool) {
+        root.ax = px;
+        root.ay = py;
+        root.from-sub = in-sub;
+    }
+    // Whether a pointer now at this point, over another item, is only crossing it.
+    function aiming(px: length, py: length) -> bool {
+        if root.sub-of < 0 || !root.tracked { return false; }
+        if root.from-sub { return root.aiming-back(px, py); }
+        // Towards the submenu: the wedge runs from a little behind the anchor to a little past
+        // the corners of the submenu's near edge. Moving straight up or down the menu is not
+        // heading for it, however wide the wedge is there.
+        let dir = root.sub-right ? 1 : -1;
+        if dir * (px - root.p1x) < 1px { return false; }
+        let ox = root.ax - dir * 16px;
+        let run = (root.edge-x - ox) / 1px;
+        if abs(run) < 1 { return false; }
+        let t = (px - ox) / 1px / run;
+        if t <= 0 || t > 1 { return false; }
+        let top = root.ay + t * (sub.y - 20px - root.ay) - 6px;
+        let bottom = root.ay + t * (sub.y + sub.height + 20px - root.ay) + 6px;
+        return py >= top && py <= bottom;
+    }
+    // The way back: from the submenu to anywhere along the item it belongs to.
+    function aiming-back(px: length, py: length) -> bool {
+        let row-top = root.sub-top;
+        let row-bottom = root.sub-top + 32px;
+        let toward = root.ay > row-top + 16px ? root.p1y - py : py - root.p1y;
+        if toward < 1px { return false; }
+        let far = root.sub-right ? main.x : main.x + main.width;
+        let run = (far - root.ax) / 1px;
+        if abs(run) < 1 { return false; }
+        let s = clamp((px - root.ax) / 1px / run, 0, 1);
+        let lo = min(row-top, root.ay + s * (row-top - root.ay)) - 6px;
+        let hi = max(row-bottom, root.ay + s * (row-bottom - root.ay)) + 6px;
+        return py >= lo && py <= hi;
+    }
+    // The pointer is at this point and on no item. If it has left the item it was crossing (onto
+    // a line, or out of the menu on its way to a tall submenu), that item is no longer waiting.
+    function off-items(px: length, py: length) {
+        if root.held >= 0 && (py < root.held-top || py > root.held-top + 32px || px < main.x || px > main.x + main.width) {
+            aim-timer.running = false;
+            root.held = -1;
+        }
+    }
+    // The pointer has settled on item `i` of the menu.
+    function settle(i: int, top: length) {
+        aim-timer.running = false;
+        root.held = -1;
+        root.cur = i;
+        if i == root.sub-of {
+            // Back on the item whose submenu is open.
+            root.sub-cur = -1;
+            open-timer.running = false;
+            root.want = -1;
+            return;
+        }
+        root.sub-of = -1;
+        root.sub-cur = -1;
+        if Menus.items[i].sub > 0 {
+            if root.want != i {
+                root.want = i;
+                root.want-top = top;
+                open-timer.running = true;
+                open-timer.restart();
+            }
+        } else {
+            open-timer.running = false;
+            root.want = -1;
+        }
+    }
+
+    // Anywhere outside the menu closes it.
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { root.close(); }
+            if e.kind == PointerEventKind.move { root.off-items(self.mouse-x, self.mouse-y); }
+        }
+        scroll-event(e) => { root.close(); reject }
+    }
+
+    // A submenu opens when the pointer has stayed on its item this long, so running down the
+    // menu doesn't flash each one open.
+    open-timer := Timer {
+        interval: 30ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.want >= 0 && root.cur == root.want && Menus.usable(Menus.items, root.want) {
+                root.open-sub(root.want, root.want-top);
+            }
+            root.want = -1;
+        }
+    }
+    // The pointer stopped on an item it was only crossing: it meant that item after all.
+    aim-timer := Timer {
+        interval: 80ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if root.held >= 0 {
+                let i = root.held;
+                let top = root.held-top;
+                root.settle(i, top);
+                // It has waited already: its own submenu opens without a second wait.
+                if Menus.items[i].sub > 0 { root.open-sub(i, top); }
+            }
+        }
+    }
+
+    // The menu is drawn hidden for one frame, then fades in.
+    Timer {
+        interval: 12ms;
+        running: !root.ready;
+        triggered => { root.ready = true; }
+    }
+    main := MenuPanel {
+        property <bool> below: Menus.y + self.height <= root.height - 8px;
+        shown: root.ready;
+        x: Menus.from-right
+            ? clamp(Menus.x - self.width, 8px, root.width - self.width - 8px)
+            : clamp(Menus.x, 8px, max(8px, root.width - self.width - 8px));
+        // Below the point when there's room, otherwise above it.
+        y: below ? Menus.y : max(8px, Menus.y - self.height);
+        slide-y: below ? -4px : 4px;
+        max-h: root.height - 16px;
+        entries: Menus.items;
+        current: root.cur;
+        expanded: root.sub-of;
+        hovered(i, px, py, top) => {
+            if i == root.sub-of { root.anchor(px, py, false); }
+            if root.sub-of >= 0 && i != root.sub-of && root.aiming(px, py) {
+                root.track(px, py);
+                root.held = i;
+                root.held-top = top;
+                aim-timer.running = true;
+                aim-timer.restart();
+            } else {
+                root.track(px, py);
+                if i != root.cur || root.held >= 0 || root.sub-cur >= 0 { root.settle(i, top); }
+            }
+        }
+        strayed(px, py) => { root.off-items(px, py); }
+        picked(i, top) => { root.pick(Menus.items, i, top); }
+    }
+
+    // Always there, so its place is known for the aiming above, and so it can fade in.
+    sub := MenuPanel {
+        shown: root.sub-of >= 0 && root.sub-entries.length > 0;
+        // Beside the menu, overlapping it a little; on the other side when there's no room.
+        x: root.sub-right ? main.x + main.width - 4px : max(8px, main.x - self.width + 4px);
+        y: clamp(root.sub-top - 4px, 8px, max(8px, root.height - self.height - 8px));
+        slide-x: root.sub-right ? -4px : 4px;
+        max-h: root.height - 16px;
+        entries: root.sub-entries;
+        current: root.sub-cur;
+        hovered(i, px, py, top) => {
+            open-timer.running = false;
+            aim-timer.running = false;
+            root.want = -1;
+            root.held = -1;
+            root.track(px, py);
+            root.anchor(px, py, true);
+            root.cur = root.sub-of;
+            root.sub-cur = i;
+        }
+        strayed(px, py) => { root.off-items(px, py); }
+        picked(i, top) => { root.pick(root.sub-entries, i, top); }
+    }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            let in-sub = root.sub-of >= 0 && root.sub-cur >= 0;
+            // Esc and ← close an open submenu first; Esc then closes the menu.
+            if e.text == Key.Escape || e.text == Key.LeftArrow {
+                if root.sub-of >= 0 {
+                    root.cur = root.sub-of;
+                    root.close-sub();
+                    return accept;
+                }
+                if e.text == Key.Escape { root.close(); }
+                return accept;
+            }
+            if e.text == Key.DownArrow || e.text == Key.UpArrow || e.text == Key.Home || e.text == Key.End {
+                let dir = e.text == Key.DownArrow || e.text == Key.Home ? 1 : -1;
+                if in-sub {
+                    let from = e.text == Key.Home ? -1 : e.text == Key.End ? root.sub-entries.length : root.sub-cur;
+                    root.sub-cur = Menus.next-item(root.sub-entries, from, dir);
+                } else {
+                    let from = e.text == Key.Home ? -1 : e.text == Key.End ? Menus.items.length : root.cur;
+                    root.close-sub();
+                    root.cur = Menus.next-item(Menus.items, from, dir);
+                }
+                return accept;
+            }
+            if e.text == Key.RightArrow && !in-sub {
+                if Menus.usable(Menus.items, root.cur) && Menus.items[root.cur].sub > 0 {
+                    root.pick(Menus.items, root.cur, main.y + root.row-y(root.cur));
+                }
+                return accept;
+            }
+            if e.text == Key.Return || e.text == " " {
+                if in-sub {
+                    root.pick(root.sub-entries, root.sub-cur, 0px);
+                } else {
+                    root.pick(Menus.items, root.cur, main.y + root.row-y(root.cur));
+                }
+                return accept;
+            }
+            // Anything else (Tab, a letter) is swallowed while the menu is open.
+            accept
+        }
+    }
+    init => { fs.focus(); }
+
+    // Where row `i` of the menu sits in its panel, from the heights rows have: 32px, or 9px for a
+    // line. Used when a submenu is opened from the keyboard. (No loops in Slint, so it's counted
+    // up to 16 rows, more than any menu has.)
+    pure function row-y(i: int) -> length {
+        let items = Menus.items;
+        return 4px
+            + (i > 0 ? (items[0].line ? 9px : 32px) : 0px) + (i > 1 ? (items[1].line ? 9px : 32px) : 0px)
+            + (i > 2 ? (items[2].line ? 9px : 32px) : 0px) + (i > 3 ? (items[3].line ? 9px : 32px) : 0px)
+            + (i > 4 ? (items[4].line ? 9px : 32px) : 0px) + (i > 5 ? (items[5].line ? 9px : 32px) : 0px)
+            + (i > 6 ? (items[6].line ? 9px : 32px) : 0px) + (i > 7 ? (items[7].line ? 9px : 32px) : 0px)
+            + (i > 8 ? (items[8].line ? 9px : 32px) : 0px) + (i > 9 ? (items[9].line ? 9px : 32px) : 0px)
+            + (i > 10 ? (items[10].line ? 9px : 32px) : 0px) + (i > 11 ? (items[11].line ? 9px : 32px) : 0px)
+            + (i > 12 ? (items[12].line ? 9px : 32px) : 0px) + (i > 13 ? (items[13].line ? 9px : 32px) : 0px)
+            + (i > 14 ? (items[14].line ? 9px : 32px) : 0px) + (i > 15 ? (items[15].line ? 9px : 32px) : 0px);
+    }
+}

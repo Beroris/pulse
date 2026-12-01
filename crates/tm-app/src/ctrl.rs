@@ -40,12 +40,13 @@ const SWATCHES: [Rgb; 8] = [
 ];
 /// In the order the compact monitor shows them, and Settings lists them.
 const METRICS: [Metric; 7] = [Metric::Fps, Metric::Cpu, Metric::Memory, Metric::Gpu, Metric::GpuMemory, Metric::Disk, Metric::Network];
-const DARK_BG: Rgb = (0x13, 0x13, 0x15);
+/// The window base behind the title bar and sidebar.
+const DARK_BG: Rgb = (0x10, 0x10, 0x10);
 /// The first look for a new version, a little after starting. Then a tick each hour looks once a day.
 const FIRST_UPDATE_CHECK: Duration = Duration::from_secs(8);
 const UPDATE_TICK: Duration = Duration::from_secs(60 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-const LIGHT_BG: Rgb = (0xfa, 0xfa, 0xfb);
+const LIGHT_BG: Rgb = (0xf3, 0xf3, 0xf3);
 
 thread_local! {
     static CTRL: RefCell<Option<Rc<Ctrl>>> = const { RefCell::new(None) };
@@ -494,6 +495,13 @@ impl Ctrl {
         app.set_perf_per_core(s.cpu_per_core);
         util::sync(&self.m.compact_on, METRICS.iter().map(|m| s.compact.metrics.contains(m)).collect());
         util::sync(&self.m.column_on, Column::OPTIONAL.iter().map(|c| s.columns.contains(c)).collect());
+        // The Columns submenu: every optional column, ticked when it shows.
+        let column_menu: Vec<MenuEntry> = Column::OPTIONAL
+            .iter()
+            .enumerate()
+            .map(|(i, c)| MenuEntry { id: "column".into(), value: i as i32, title: c.label().into(), check: if s.columns.contains(c) { 2 } else { 1 }, ..Default::default() })
+            .collect();
+        app.set_column_menu(slint::ModelRc::new(VecModel::from(column_menu)));
     }
 
     // ─── Wiring ────────────────────────────────────────────────────────────
@@ -550,7 +558,9 @@ impl Ctrl {
                 let mut st = c.st.borrow_mut();
                 let id = st.table.rows.get(i.max(0) as usize).map(|r| r.id.clone());
                 if let Some(id) = id {
-                    if !st.table.selected.contains(&id) {
+                    // A press on a section heading opens or closes it; a right-click must not, and the
+                    // heading shows the table's own menu instead.
+                    if !matches!(id, RowId::Section(_)) && !st.table.selected.contains(&id) {
                         st.table.press(i as usize, false, false);
                     }
                 }

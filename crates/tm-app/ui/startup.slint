@@ -3,6 +3,7 @@ import { App } from "state.slint";
 import { StartupRow, ColumnData } from "types.slint";
 import { Icon, IconButton, Button, SearchBox, Segmented, Select, Card, Badge, Toggle, Divider } from "widgets.slint";
 import { ListView, ScrollView, HeaderCell } from "table.slint";
+import { Menus, MenuEntry } from "menu.slint";
 
 // Columns, in the order the controller sends them: name, publisher, location, status.
 component StartupItem inherits Rectangle {
@@ -12,11 +13,34 @@ component StartupItem inherits Rectangle {
     in property <length> fill-w;
     property <length> w0: cols[0].width > 0 ? cols[0].width : fill-w;
     height: 40px;
-    background: data.selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
+    // Rounded and inset, like the process list.
+    Rectangle {
+        x: 4px;
+        y: 1px;
+        width: parent.width - 8px;
+        height: parent.height - 2px;
+        border-radius: Theme.radius-small;
+        background: root.data.selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
+    }
     accessible-role: list-item;
     accessible-label: data.name + (data.enabled ? ", enabled" : ", disabled");
     accessible-item-selected: data.selected;
-    ta := TouchArea { clicked => { App.startup-select(root.index); } }
+    ta := TouchArea {
+        clicked => { App.startup-select(root.index); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                App.startup-select(root.index);
+                Menus.show([
+                    { id: "startup-toggle", title: App.startup-enabled ? "Disable" : "Enable", icon: Icons.startup },
+                    { line: true },
+                    { id: "startup-location", title: "Open file location", icon: Icons.folder, off: App.startup-path == "" || App.startup-missing },
+                    { id: "startup-properties", title: "File properties", icon: Icons.file, off: App.startup-path == "" || App.startup-missing },
+                    { line: true },
+                    { id: "startup-reset-columns", title: "Reset column widths", icon: Icons.restart },
+                ], [], self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
     HorizontalLayout {
         alignment: start;
         HorizontalLayout {
@@ -73,7 +97,7 @@ export component StartupPage inherits Rectangle {
                 spacing: -2px;
                 min-width: 90px;
                 horizontal-stretch: 1;
-                Text { text: "Startup"; color: Theme.text; font-size: Theme.title; font-weight: 600; overflow: elide; }
+                Text { text: "Startup apps"; color: Theme.text; font-size: Theme.title; font-weight: 600; overflow: elide; }
                 Text { text: App.startup-summary; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
             }
             SearchBox {
@@ -108,12 +132,9 @@ export component StartupPage inherits Rectangle {
                 horizontal-stretch: 1;
                 clip: true;
                 // Right-click the header to put the columns back.
-                ContextMenuArea {
+                Rectangle {
                     y: 0;
                     height: 40px;
-                    Menu {
-                        MenuItem { title: "Reset column widths"; activated => { App.startup-columns-reset(); } }
-                    }
                     Rectangle {
                         y: 0;
                         height: 40px;
@@ -130,6 +151,7 @@ export component StartupPage inherits Rectangle {
                                 clicked => { App.startup-sort(i); }
                                 resize-started => { App.startup-resize-started(root.fill-w); }
                                 resized(w) => { App.startup-resized(i, w); }
+                                context(x, y) => { Menus.show([{ id: "startup-reset-columns", title: "Reset column widths", icon: Icons.restart }], [], x, y); }
                             }
                         }
                         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }

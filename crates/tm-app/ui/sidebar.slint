@@ -2,129 +2,124 @@ import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { Icon, IconButton, FocusRing } from "widgets.slint";
 
+// One line of the sidebar, laid out like Windows' navigation pane: icon, label, a quiet fill on
+// the current page. `index` -1 is an action rather than a page.
 component NavItem inherits Rectangle {
     in property <string> icon;
     in property <string> label;
     in property <int> index;
     in property <string> hint;
-    property <bool> active: App.page == index;
-    height: 38px;
+    in property <string> tip;
+    in property <color> ink: Theme.secondary;
+    callback activated;
+    property <bool> active: index >= 0 && App.page == index;
+    height: 36px;
     border-radius: Theme.radius-small;
-    background: active ? Theme.selection : ta.has-hover ? Theme.hover : transparent;
+    background: active ? (ta.pressed ? Theme.hover : Theme.selection) : ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
     accessible-label: label;
     accessible-item-selected: active;
-    accessible-action-default => { App.navigate(index); }
+    accessible-action-default => { root.go(); }
     animate background { duration: Theme.quick; }
-    // The accent mark beside the current page.
-    Rectangle {
-        x: 0;
-        width: 3px;
-        height: root.active ? 16px : 0px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 2px;
-        background: Theme.accent;
-        animate height { duration: Theme.calm; easing: ease-out; }
+    function go() {
+        if root.index >= 0 { App.navigate(root.index); } else { root.activated(); }
     }
     HorizontalLayout {
-        padding-left: App.sidebar-compact ? (root.width - 18px) / 2 : 12px;
-        spacing: 12px;
+        padding-left: App.sidebar-compact ? (root.width - 16px) / 2 : 12px;
+        spacing: 14px;
         Icon {
             d: root.icon;
-            size: 18px;
-            color: root.active ? Theme.accent : Theme.secondary;
+            size: 16px;
+            weight: root.active ? 1.9px : 1.6px;
+            color: root.active ? Theme.accent : root.ink;
             y: (parent.height - self.height) / 2;
         }
         if !App.sidebar-compact: Text {
             text: root.label;
-            color: root.active ? Theme.text : Theme.secondary;
+            color: root.active ? Theme.text : root.ink;
             font-size: Theme.body;
-            font-weight: root.active ? 600 : 500;
+            font-weight: root.active ? 600 : 400;
             vertical-alignment: center;
+            overflow: elide;
         }
     }
     ta := TouchArea {
         mouse-cursor: pointer;
-        clicked => { App.navigate(root.index); }
+        clicked => { root.go(); }
     }
-    if App.sidebar-compact && ta.has-hover: Tooltip { Text { text: root.label + "  " + root.hint; color: Theme.text; font-size: Theme.small; } }
+    if ta.has-hover && (App.sidebar-compact || root.tip != ""): Tooltip {
+        Text {
+            text: root.tip != "" ? root.tip : root.hint != "" ? root.label + "  " + root.hint : root.label;
+            color: Theme.text;
+            font-size: Theme.small;
+        }
+    }
 }
 
 export component Sidebar inherits Rectangle {
-    width: App.sidebar-compact ? 60px : 216px;
-    background: Theme.sidebar;
-    animate width { duration: Theme.calm; easing: ease-in-out; }
+    width: App.sidebar-compact ? 56px : 220px;
+    // On the window base, like the title bar above it: the page sits on its own layer beside it.
+    background: transparent;
+    animate width { duration: Theme.calm; easing: ease-out; }
     VerticalLayout {
-        padding: 10px;
-        padding-top: 14px;
+        padding: 8px;
+        // No mark or name here: the title bar already shows both, so the list starts right
+        // under it, level with the top of the page.
+        padding-top: 4px;
         spacing: 2px;
-        // Title
-        HorizontalLayout {
-            height: 40px;
-            padding-left: App.sidebar-compact ? 9px : 8px;
-            spacing: 10px;
-            Rectangle {
-                width: 24px;
-                height: 24px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 6px;
-                background: @linear-gradient(180deg, #8b4cf6 0%, #6d28d9 100%);
-                Icon { d: Icons.performance; color: #ffffff; size: 16px; weight: 2.2px; }
-            }
-            if !App.sidebar-compact: VerticalLayout {
-                alignment: center;
-                spacing: -2px;
-                Text { text: "Pulse"; color: Theme.text; font-size: Theme.body; font-weight: 600; }
-                Text { text: "Task manager"; color: Theme.tertiary; font-size: Theme.tiny; }
-            }
-        }
-        Rectangle { height: 12px; }
         NavItem { icon: Icons.overview; label: "Overview"; index: 0; hint: "Ctrl+1"; }
         NavItem { icon: Icons.processes; label: "Processes"; index: 1; hint: "Ctrl+2"; }
         NavItem { icon: Icons.performance; label: "Performance"; index: 2; hint: "Ctrl+3"; }
-        NavItem { icon: Icons.startup; label: "Startup"; index: 3; hint: "Ctrl+4"; }
+        NavItem { icon: Icons.startup; label: "Startup apps"; index: 3; hint: "Ctrl+4"; }
         NavItem { icon: Icons.services; label: "Services"; index: 4; hint: "Ctrl+5"; }
         Rectangle { vertical-stretch: 1; }
-        if App.update-offer != "": Rectangle {
-            height: 34px;
-            border-radius: Theme.radius-small;
-            background: uta.has-hover ? Theme.hover : transparent;
-            accessible-role: button;
-            accessible-label: "Update to Pulse " + App.update-offer;
-            accessible-action-default => { App.update-clicked(); }
-            HorizontalLayout {
-                padding-left: App.sidebar-compact ? 0px : 12px;
-                alignment: App.sidebar-compact ? center : start;
-                spacing: 12px;
-                Icon { d: Icons.arrow-down; size: 16px; color: Theme.accent; y: (parent.height - self.height) / 2; }
-                if !App.sidebar-compact: Text { text: "Update to " + App.update-offer; color: Theme.accent; font-size: Theme.small; font-weight: 500; vertical-alignment: center; }
+        if App.update-offer != "": NavItem {
+            icon: Icons.arrow-down;
+            label: "Update to " + App.update-offer;
+            index: -1;
+            ink: Theme.accent;
+            tip: App.update-note;
+            activated => { App.update-clicked(); }
+        }
+        if !App.elevated: NavItem {
+            icon: Icons.shield;
+            label: "Run as administrator";
+            index: -1;
+            tip: "Restarts Pulse with administrator rights, to see and manage every process.";
+            activated => { App.restart-elevated(); }
+        }
+        NavItem {
+            icon: Icons.compact;
+            label: "Compact monitor";
+            index: -1;
+            hint: "Ctrl+M";
+            activated => { App.open-compact(); }
+        }
+        // Settings sits apart from the pages, at the foot, as in Windows' own apps.
+        Rectangle {
+            height: 9px;
+            Rectangle { x: 8px; width: parent.width - 16px; height: 1px; background: Theme.divider; }
+        }
+        // The collapse button sits at the end of the Settings line rather than on a line of its
+        // own; the narrow sidebar has no room beside the icon, so there it goes underneath.
+        Rectangle {
+            height: 36px;
+            NavItem { icon: Icons.settings; label: "Settings"; index: 5; hint: "Ctrl+,"; }
+            // Not until the sidebar has opened most of the way: while it is still narrow the
+            // button would pass under the pointer that just pressed Expand.
+            if !App.sidebar-compact && root.width > 190px: IconButton {
+                x: parent.width - self.width - 2px;
+                y: 2px;
+                icon: Icons.sidebar;
+                tip: "Collapse sidebar  Ctrl+B";
+                clicked => { App.toggle-sidebar(); }
             }
-            uta := TouchArea { mouse-cursor: pointer; clicked => { App.update-clicked(); } }
-            if uta.has-hover: Tooltip { Text { text: App.update-note; color: Theme.text; font-size: Theme.small; } }
         }
-        if !App.elevated && !App.sidebar-compact: Rectangle {
-            height: 34px;
-            border-radius: Theme.radius-small;
-            background: eta.has-hover ? Theme.hover : transparent;
-            HorizontalLayout {
-                padding-left: 12px;
-                spacing: 12px;
-                Icon { d: Icons.shield; size: 16px; color: Theme.tertiary; y: (parent.height - self.height) / 2; }
-                Text { text: "Run as administrator"; color: Theme.tertiary; font-size: Theme.small; vertical-alignment: center; }
-            }
-            eta := TouchArea { mouse-cursor: pointer; clicked => { App.restart-elevated(); } }
-            if eta.has-hover: Tooltip { Text { text: "Restarts the app with administrator rights, to see and manage every process."; color: Theme.text; font-size: Theme.small; } }
-        }
-        NavItem { icon: Icons.compact; label: "Compact monitor"; index: -1; hint: "Ctrl+M";
-            TouchArea { mouse-cursor: pointer; clicked => { App.open-compact(); } }
-        }
-        NavItem { icon: Icons.settings; label: "Settings"; index: 5; hint: "Ctrl+,"; }
-        HorizontalLayout {
-            alignment: App.sidebar-compact ? center : start;
-            padding-top: 4px;
+        if App.sidebar-compact: HorizontalLayout {
+            alignment: center;
             IconButton {
                 icon: Icons.sidebar;
-                tip: App.sidebar-compact ? "Expand sidebar" : "Collapse sidebar";
+                tip: "Expand sidebar  Ctrl+B";
                 clicked => { App.toggle-sidebar(); }
             }
         }

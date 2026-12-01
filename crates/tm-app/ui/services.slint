@@ -3,6 +3,7 @@ import { App } from "state.slint";
 import { ServiceRow, ColumnData } from "types.slint";
 import { Icon, IconButton, Button, SearchBox, Segmented, Card, Badge, Select, Divider } from "widgets.slint";
 import { ListView, ScrollView, HeaderCell } from "table.slint";
+import { Menus, MenuEntry } from "menu.slint";
 
 // Columns, in the order the controller sends them: name, display name, status, startup type, PID.
 component ServiceItem inherits Rectangle {
@@ -12,11 +13,35 @@ component ServiceItem inherits Rectangle {
     in property <length> fill-w;
     property <length> w1: cols[1].width > 0 ? cols[1].width : fill-w;
     height: 34px;
-    background: data.selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
+    // Rounded and inset, like the process list.
+    Rectangle {
+        x: 4px;
+        y: 1px;
+        width: parent.width - 8px;
+        height: parent.height - 2px;
+        border-radius: Theme.radius-small;
+        background: root.data.selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
+    }
     accessible-role: list-item;
     accessible-label: data.display + ", " + data.status;
     accessible-item-selected: data.selected;
-    ta := TouchArea { clicked => { App.service-select(root.index); } }
+    ta := TouchArea {
+        clicked => { App.service-select(root.index); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                App.service-select(root.index);
+                Menus.show([
+                    { id: "service-start", title: "Start", icon: Icons.play, off: App.service-running || App.service-busy },
+                    { id: "service-stop", title: "Stop", icon: Icons.stop, off: !App.service-running || !App.service-can-stop || App.service-busy },
+                    { id: "service-restart", title: "Restart", icon: Icons.restart, off: !App.service-running || !App.service-can-stop || App.service-busy },
+                    { line: true },
+                    { id: "service-process", title: "Go to process", icon: Icons.processes, off: !App.service-running },
+                    { line: true },
+                    { id: "service-reset-columns", title: "Reset column widths", icon: Icons.columns },
+                ], [], self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
     HorizontalLayout {
         alignment: start;
         Rectangle {
@@ -97,12 +122,9 @@ export component ServicesPage inherits Rectangle {
                 horizontal-stretch: 1;
                 clip: true;
                 // Right-click the header to put the columns back.
-                ContextMenuArea {
+                Rectangle {
                     y: 0;
                     height: 40px;
-                    Menu {
-                        MenuItem { title: "Reset column widths"; activated => { App.service-columns-reset(); } }
-                    }
                     Rectangle {
                         y: 0;
                         height: 40px;
@@ -119,6 +141,7 @@ export component ServicesPage inherits Rectangle {
                                 clicked => { App.service-sort(i); }
                                 resize-started => { App.service-resize-started(root.fill-w); }
                                 resized(w) => { App.service-resized(i, w); }
+                                context(x, y) => { Menus.show([{ id: "service-reset-columns", title: "Reset column widths", icon: Icons.restart }], [], x, y); }
                             }
                         }
                         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
