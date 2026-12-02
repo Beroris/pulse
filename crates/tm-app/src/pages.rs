@@ -760,8 +760,15 @@ fn gpu_detail(id: u64, f: &Frame, info: &SystemInfo, h: &Histories, interval: f3
 
 // ─── Compact monitor ───────────────────────────────────────────────────────
 
-pub fn compact(metrics: &[Metric], f: &Frame, info: &SystemInfo, h: &Histories) -> Vec<CompactMetric> {
+/// "3.4 ms", or "33 ms" once there's no use for the tenth.
+fn frame_time(ms: f32) -> String {
+    if ms < 10.0 { format!("{ms:.1} ms") } else { format!("{ms:.0} ms") }
+}
+
+/// `fps` is the latest frame rate, which is read more often than `f`.
+pub fn compact(metrics: &[Metric], f: &Frame, fps: (Option<&FpsNow>, FpsAccess), info: &SystemInfo, h: &Histories) -> Vec<CompactMetric> {
     const POINTS: usize = 40;
+    let (now, access) = fps;
     metrics
         .iter()
         .map(|m| match m {
@@ -777,7 +784,7 @@ pub fn compact(metrics: &[Metric], f: &Frame, info: &SystemInfo, h: &Histories) 
                 graph: graph(&h.cpu, 100.0, POINTS),
             },
             Metric::Fps => {
-                let (label, value) = match (&f.fps, f.fps_access) {
+                let (label, value) = match (now, access) {
                     (Some(x), _) => (format!("FPS · {}", x.name), format!("{:.0}", x.fps)),
                     (None, FpsAccess::NeedsPermission) => ("FPS · needs admin".to_string(), "—".to_string()),
                     (None, FpsAccess::Failed) => ("FPS unavailable".to_string(), "—".to_string()),
@@ -785,6 +792,17 @@ pub fn compact(metrics: &[Metric], f: &Frame, info: &SystemInfo, h: &Histories) 
                 };
                 let top = nice_ceiling(h.fps.max().unwrap_or(0.0) as f64, 60.0) as f32;
                 CompactMetric { label: label.into(), value: value.into(), level: -1.0, graph: graph(&h.fps, top, POINTS) }
+            }
+            Metric::FpsLow => {
+                let value = now.and_then(|x| x.low).map_or_else(|| "—".to_string(), |l| format!("{l:.0}"));
+                // On the FPS graph's scale when both show, so the two read against each other.
+                let top = nice_ceiling(h.fps.max().unwrap_or(0.0).max(h.fps_low.max().unwrap_or(0.0)) as f64, 60.0) as f32;
+                CompactMetric { label: "1% low FPS".into(), value: value.into(), level: -1.0, graph: graph(&h.fps_low, top, POINTS) }
+            }
+            Metric::FrameTime => {
+                let value = now.map_or_else(|| "—".to_string(), |x| frame_time(x.frame_ms));
+                let top = nice_ceiling(h.frame_ms.max().unwrap_or(0.0) as f64, 10.0) as f32;
+                CompactMetric { label: "Frame time".into(), value: value.into(), level: -1.0, graph: graph(&h.frame_ms, top, POINTS) }
             }
             Metric::GpuMemory => {
                 let gi = info.gpus.first();
@@ -879,17 +897,22 @@ mod tests {
     fn compact_rows_say_why_there_is_no_value() {
         let info = SystemInfo::default();
         let h = test_hist();
-        let mut f = Frame::default();
-        f.fps_access = FpsAccess::NeedsPermission;
-        let rows = compact(&[Metric::Fps, Metric::GpuMemory], &f, &info, &h);
+        let f = Frame::default();
+        let rows = compact(&[Metric::Fps, Metric::GpuMemory, Metric::FrameTime], &f, (None, FpsAccess::NeedsPermission), &info, &h);
         assert_eq!(rows[0].label.as_str(), "FPS · needs admin");
         assert_eq!(rows[0].value.as_str(), "—");
         assert_eq!(rows[1].value.as_str(), "None", "no GPU");
-        f.fps = Some(FpsNow { pid: 42, name: "Overwatch".into(), fps: 143.6 });
-        f.fps_access = FpsAccess::Ok;
-        let rows = compact(&[Metric::Fps], &f, &info, &h);
+        assert_eq!(rows[2].value.as_str(), "—");
+        let fps = FpsNow { pid: 42, name: "Overwatch".into(), fps: 143.6, frame_ms: 6.96, low: Some(98.4) };
+        let rows = compact(&[Metric::Fps, Metric::FpsLow, Metric::FrameTime], &f, (Some(&fps), FpsAccess::Ok), &info, &h);
         assert_eq!(rows[0].label.as_str(), "FPS · Overwatch");
         assert_eq!(rows[0].value.as_str(), "144");
+        assert_eq!(rows[1].value.as_str(), "98");
+        assert_eq!(rows[2].value.as_str(), "7.0 ms");
+        let slow = FpsNow { frame_ms: 33.4, low: None, ..fps };
+        let rows = compact(&[Metric::FpsLow, Metric::FrameTime], &f, (Some(&slow), FpsAccess::Ok), &info, &h);
+        assert_eq!(rows[0].value.as_str(), "—", "too few frames yet");
+        assert_eq!(rows[1].value.as_str(), "33 ms");
     }
 
     #[test]
@@ -938,6 +961,8 @@ mod tests {
             nets: Vec::new(),
             gpus: Vec::new(),
             fps: History::new(4),
+            fps_low: History::new(4),
+            frame_ms: History::new(4),
         }
     }
 }

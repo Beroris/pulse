@@ -185,6 +185,19 @@ pub enum Metric {
     /// The GPU's dedicated memory in use.
     #[serde(rename = "gpu_memory")]
     GpuMemory,
+    /// The 1% low frame rate of the app in front.
+    #[serde(rename = "fps_low")]
+    FpsLow,
+    /// The average time between its frames.
+    #[serde(rename = "frame_time")]
+    FrameTime,
+}
+
+impl Metric {
+    /// Shows something read from the frames the app in front presents.
+    pub fn counts_frames(self) -> bool {
+        matches!(self, Metric::Fps | Metric::FpsLow | Metric::FrameTime)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

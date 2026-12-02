@@ -180,7 +180,7 @@ export component SettingsPage inherits Rectangle {
                         spacing: 0px;
                         Text { text: "Show"; color: Theme.text; font-size: Theme.body; font-weight: 500; }
                         Text {
-                            text: "The small always-on-top window (Ctrl+M). FPS is for the app in front, counted the way Xbox Game Bar counts it. FPS and the CPU temperature need Run as administrator, and the CPU temperature also needs PawnIO.";
+                            text: "The small always-on-top window (Ctrl+M). FPS is for the app in front, counted the way Xbox Game Bar counts it, and updates four times a second. 1% low is the rate of its slowest frames over the last five seconds. FPS and the CPU temperature need Run as administrator, and the CPU temperature also needs PawnIO.";
                             color: Theme.secondary;
                             font-size: Theme.small;
                             wrap: word-wrap;
@@ -190,8 +190,8 @@ export component SettingsPage inherits Rectangle {
                         property <length> chip-w: 100px;
                         property <length> gap: 6px;
                         property <int> per-row: max(1, floor((self.width + self.gap) / (self.chip-w + self.gap)));
-                        height: ceil(7 / self.per-row) * (30px + self.gap) - self.gap;
-                        for m[i] in ["FPS", "CPU", "Memory", "GPU", "GPU memory", "Disk", "Network"]: Rectangle {
+                        height: ceil(9 / self.per-row) * (30px + self.gap) - self.gap;
+                        for m[i] in ["FPS", "1% low FPS", "Frame time", "CPU", "Memory", "GPU", "GPU memory", "Disk", "Network"]: Rectangle {
                             x: mod(i, parent.per-row) * (parent.chip-w + parent.gap);
                             y: floor(i / parent.per-row) * (30px + parent.gap);
                             height: 30px;

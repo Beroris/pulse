@@ -50,8 +50,13 @@ const KEYWORD_DXGK_PRESENT: u64 = 0x0800_0000;
 
 /// FlushTimer is in milliseconds (EVENT_TRACE_USE_MS_FLUSH_TIMER).
 const USE_MS_FLUSH_TIMER: u32 = 0x10;
-/// How often buffers are handed over, which is how late the newest frames can arrive.
-const FLUSH_MS: u32 = 250;
+/// How often buffers are handed over, which is how late the newest frames can arrive. The frame
+/// rate is read four times a second, so this keeps what it shows close to now.
+const FLUSH_MS: u32 = 100;
+/// Seconds of presents kept per process, which is what the 1% low is measured over.
+const KEEP_SECS: i64 = 5;
+/// Most presents kept per process: five seconds at 1600 frames a second.
+const KEEP_MAX: usize = 8192;
 
 /// This process has a session running, so exiting must stop it.
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -75,7 +80,7 @@ impl Track {
 
 struct Shared {
     tracks: Mutex<HashMap<u32, Track>>,
-    /// Two seconds in timestamp ticks: how much of each track is kept.
+    /// KEEP_SECS in timestamp ticks: how much of each track is kept.
     keep: i64,
 }
 
@@ -134,7 +139,7 @@ impl FpsTracer {
         let _ = enable(control, &D3D9, KEYWORD_API_PRESENT, &[D3D9_PRESENT]);
         let _ = enable(control, &DXGKRNL, KEYWORD_DXGK_PRESENT, &[DXGK_PRESENT_HISTORY, DXGK_PRESENT_HISTORY_DETAILED]);
 
-        let shared = Arc::new(Shared { tracks: Mutex::new(HashMap::new()), keep: freq * 2 });
+        let shared = Arc::new(Shared { tracks: Mutex::new(HashMap::new()), keep: freq * KEEP_SECS });
         let mut logger = name.clone();
         let mut log: EVENT_TRACE_LOGFILEW = unsafe { std::mem::zeroed() };
         log.LoggerName = PWSTR(logger.as_mut_ptr());
@@ -174,32 +179,37 @@ impl FpsTracer {
             let _ = QueryPerformanceCounter(&mut now);
         }
         let front = foreground_pid().filter(|&p| p != self.me);
-        let drawing: Vec<(u32, f32)> = {
-            let mut tracks = self.shared.tracks.lock().ok()?;
-            // Forget processes that stopped drawing a while ago.
-            tracks.retain(|_, t| now - t.newest() < self.freq * 5);
-            self.parents.retain(|pid, _| tracks.contains_key(pid));
-            tracks.iter().filter(|(p, _)| **p != self.me).filter_map(|(&p, t)| track_rate(t, self.freq, now).filter(|f| *f >= 1.0).map(|f| (p, f))).collect()
-        };
+        let shared = self.shared.clone();
+        let mut tracks = shared.tracks.lock().ok()?;
+        // Forget processes that stopped drawing a while ago.
+        tracks.retain(|_, t| now - t.newest() < self.freq * 5);
+        self.parents.retain(|pid, _| tracks.contains_key(pid));
+        let drawing: Vec<(u32, f32)> =
+            tracks.iter().filter(|(p, _)| **p != self.me).filter_map(|(&p, t)| count_rate(source(t), self.freq, now).filter(|f| *f >= 1.0).map(|f| (p, f))).collect();
+        // Looking up parents opens processes: don't keep the trace thread waiting meanwhile.
+        drop(tracks);
+        // The app to name, and the process whose frames are counted for it.
         let mut pick = None;
         for app in [front, self.target].into_iter().flatten() {
-            if let Some(&(_, f)) = drawing.iter().find(|(p, _)| *p == app) {
-                pick = Some((app, f));
+            if drawing.iter().any(|(p, _)| *p == app) {
+                pick = Some((app, app));
                 break;
             }
-            // Browsers, and apps built on them, draw from a child process.
-            let mut child: Option<f32> = None;
+            // Browsers, and apps built on them, draw from a child process: the busiest one counts.
+            let mut child: Option<(u32, f32)> = None;
             for &(p, f) in &drawing {
-                if self.parent(p) == Some(app) {
-                    child = Some(child.map_or(f, |c| c.max(f)));
+                if self.parent(p) == Some(app) && child.is_none_or(|(_, c)| f > c) {
+                    child = Some((p, f));
                 }
             }
-            if let Some(f) = child {
-                pick = Some((app, f));
+            if let Some((p, _)) = child {
+                pick = Some((app, p));
                 break;
             }
         }
-        let (pid, fps) = pick?;
+        let (pid, drawer) = pick?;
+        let stamps = source(shared.tracks.lock().ok()?.get(&drawer)?).clone();
+        let st = stats(&stamps, self.freq, now)?;
         self.target = Some(pid);
         let name = match &self.name {
             Some((p, n)) if *p == pid => n.clone(),
@@ -209,7 +219,7 @@ impl FpsTracer {
                 n
             }
         };
-        Some(FpsNow { pid, name, fps })
+        Some(FpsNow { pid, name, fps: st.fps, frame_ms: st.frame_ms, low: st.low })
     }
 }
 
@@ -316,17 +326,54 @@ unsafe extern "system" fn on_event(rec: *mut EVENT_RECORD) {
         _ => &mut t.detailed,
     };
     q.push_back(h.TimeStamp);
-    while q.len() > 2048 || q.front().is_some_and(|&f| h.TimeStamp - f > shared.keep) {
+    while q.len() > KEEP_MAX || q.front().is_some_and(|&f| h.TimeStamp - f > shared.keep) {
         q.pop_front();
     }
 }
 
-/// Frames in the second up to a process's newest present. Prefers the API's count, which is one
-/// per frame the app made, and falls back to the graphics kernel's. `None` once it hasn't
-/// presented for a second and a half, allowing for frames still on their way.
+/// The presents to count for a process. Prefers the API's, which are one per frame the app made,
+/// and falls back to the graphics kernel's.
+fn source(t: &Track) -> &VecDeque<i64> {
+    if !t.api.is_empty() { &t.api } else if t.detailed.len() >= t.history.len() { &t.detailed } else { &t.history }
+}
+
+#[cfg(test)]
 fn track_rate(t: &Track, freq: i64, now: i64) -> Option<f32> {
-    let source = if !t.api.is_empty() { &t.api } else if t.detailed.len() >= t.history.len() { &t.detailed } else { &t.history };
-    count_rate(source, freq, now)
+    count_rate(source(t), freq, now)
+}
+
+/// What a process's presents say about how smoothly it draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Stats {
+    pub fps: f32,
+    /// Average time between frames over the same second, in milliseconds.
+    pub frame_ms: f32,
+    /// The rate of the slowest 1% of frames over all that's kept: one over the 99th percentile
+    /// frame time, as PresentMon and Afterburner report it.
+    pub low: Option<f32>,
+}
+
+/// Frames for the 1% low to mean something: one frame in a hundred needs a hundred frames.
+const LOW_MIN_FRAMES: usize = 100;
+
+pub(crate) fn stats(stamps: &VecDeque<i64>, freq: i64, now: i64) -> Option<Stats> {
+    let fps = count_rate(stamps, freq, now)?;
+    // Buffers from different processors can arrive out of order.
+    let mut times: Vec<i64> = stamps.iter().copied().collect();
+    times.sort_unstable();
+    let newest = *times.last()?;
+    let recent = &times[times.partition_point(|&t| t <= newest - freq)..];
+    let frame_ms = match recent {
+        [first, .., last] => (last - first) as f32 * 1000.0 / freq as f32 / (recent.len() - 1) as f32,
+        _ => 1000.0 / fps,
+    };
+    let mut gaps: Vec<i64> = times.windows(2).map(|w| w[1] - w[0]).filter(|g| *g > 0).collect();
+    let low = (gaps.len() >= LOW_MIN_FRAMES).then(|| {
+        let i = (gaps.len() * 99).div_ceil(100) - 1;
+        let (_, slow, _) = gaps.select_nth_unstable(i);
+        freq as f32 / *slow as f32
+    });
+    Some(Stats { fps, frame_ms, low })
 }
 
 pub(crate) fn count_rate(stamps: &VecDeque<i64>, freq: i64, now: i64) -> Option<f32> {
@@ -392,6 +439,27 @@ mod tests {
         // Stopped presenting two seconds ago.
         assert_eq!(count_rate(&q, freq, newest + 2 * freq), None);
         assert_eq!(count_rate(&VecDeque::new(), freq, 0), None);
+    }
+
+    #[test]
+    fn frame_time_and_one_percent_low() {
+        let freq = 1_000_000i64;
+        // Three seconds at 200 frames a second (5 ms), where one frame in fifty takes 20 ms.
+        let mut q = VecDeque::new();
+        let mut t = 0i64;
+        for i in 0..600 {
+            t += if i % 50 == 0 { 20_000 } else { 5_000 };
+            q.push_back(t);
+        }
+        let s = stats(&q, freq, t).unwrap();
+        assert!((5.0..6.0).contains(&s.frame_ms), "{s:?}");
+        // The slowest 1% are the 20 ms frames: 50 fps.
+        assert_eq!(s.low, Some(50.0));
+        // Too few frames to say.
+        let few: VecDeque<i64> = (0..30).map(|i| i * 33_333).collect();
+        let s = stats(&few, freq, 30 * 33_333).unwrap();
+        assert_eq!(s.low, None);
+        assert!((33.0..34.0).contains(&s.frame_ms), "{s:?}");
     }
 
     #[test]

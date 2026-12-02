@@ -190,6 +190,11 @@ pub struct FpsNow {
     /// Its executable's name, without ".exe".
     pub name: Arc<str>,
     pub fps: f32,
+    /// Average time between frames over the same second, in milliseconds.
+    pub frame_ms: f32,
+    /// "1% low": the rate the slowest 1% of frames over the last few seconds ran at. `None`
+    /// until there are enough frames to tell.
+    pub low: Option<f32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

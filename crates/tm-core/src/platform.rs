@@ -33,6 +33,11 @@ pub trait Sampler: Send {
     /// Reads every requested counter. Must not fail as a whole: a counter that can't be read is
     /// left out or `None`.
     fn sample(&mut self, req: &SampleRequest) -> RawSample;
+    /// Reads only the frame rate, between full samples, while it's on screen. A backend that
+    /// counts frames returns what `sample` would put in `fps` and `fps_access`.
+    fn sample_fps(&mut self) -> (Option<FpsNow>, FpsAccess) {
+        (None, FpsAccess::Off)
+    }
     /// Sampling is paused: let go of anything that only runs while sampling, such as a frame trace.
     fn pause(&mut self) {}
 }

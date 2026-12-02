@@ -362,6 +362,10 @@ impl Sampler for WinSampler {
         raw
     }
 
+    fn sample_fps(&mut self) -> (Option<FpsNow>, FpsAccess) {
+        self.fps(true)
+    }
+
     fn pause(&mut self) {
         self.fps = None;
         self.mem_pdh = None;

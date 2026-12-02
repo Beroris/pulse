@@ -90,6 +90,10 @@ pub struct Histories {
     pub gpus: Vec<GpuHist>,
     /// Frame rate of the app in front.
     pub fps: History,
+    /// Its 1% low frame rate.
+    pub fps_low: History,
+    /// Its average frame time, in milliseconds.
+    pub frame_ms: History,
 }
 
 impl Histories {
@@ -106,12 +110,14 @@ impl Histories {
             nets: Vec::new(),
             gpus: Vec::new(),
             fps: History::new(cap),
+            fps_low: History::new(cap),
+            frame_ms: History::new(cap),
         }
     }
 
     fn resize(&mut self, cap: usize) {
         self.cap = cap;
-        for h in [&mut self.cpu, &mut self.cpu_kernel, &mut self.mem_pct, &mut self.mem_used, &mut self.commit, &mut self.fps] {
+        for h in [&mut self.cpu, &mut self.cpu_kernel, &mut self.mem_pct, &mut self.mem_used, &mut self.commit, &mut self.fps, &mut self.fps_low, &mut self.frame_ms] {
             h.resize(cap);
         }
         self.cores.iter_mut().for_each(|h| h.resize(cap));
@@ -156,6 +162,11 @@ pub struct Shared {
     pub sample_cost: Duration,
     /// The last provider failure, if any, for diagnostics.
     pub last_error: Option<String>,
+    /// The frame rate, read more often than `frame` while it's on screen.
+    pub fps: Option<FpsNow>,
+    pub fps_access: FpsAccess,
+    /// `frame` is new since the UI last looked. When it isn't, only the frame rate changed.
+    pub fresh: bool,
 }
 
 pub struct Collector {
@@ -182,6 +193,9 @@ impl Collector {
             icons: Vec::new(),
             sample_cost: Duration::ZERO,
             last_error: None,
+            fps: None,
+            fps_access: FpsAccess::Off,
+            fresh: false,
         }));
         let (tx, rx) = mpsc::channel();
         let (meta_tx, meta_rx_worker) = mpsc::channel::<(ProcKey, Arc<str>)>();
@@ -299,6 +313,8 @@ struct Worker {
 
 /// Hardware details are re-read this often to pick up new disks, adapters and free space.
 const DESCRIBE_EVERY: Duration = Duration::from_secs(30);
+/// While the frame rate is on screen it is read this often, between full samples.
+const FPS_EVERY: Duration = Duration::from_millis(250);
 
 impl Worker {
     fn run(&mut self, rx: Receiver<Command>) {
@@ -312,12 +328,14 @@ impl Worker {
             let _ = catch_unwind(AssertUnwindSafe(|| self.sampler.pause()));
         }
         let mut next = Instant::now() + Duration::from_millis(300);
+        let mut next_fps = Instant::now() + FPS_EVERY;
         loop {
+            let wake = if self.demand.fps { next.min(next_fps) } else { next };
             let got = if self.demand.paused {
                 // Nothing to sample until told otherwise: sleep until a command comes.
                 rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
-                rx.recv_timeout(next.saturating_duration_since(Instant::now()))
+                rx.recv_timeout(wake.saturating_duration_since(Instant::now()))
             };
             match got {
                 Ok(cmd) => {
@@ -360,6 +378,14 @@ impl Worker {
                 Err(RecvTimeoutError::Disconnected) => break,
             }
             let started = Instant::now();
+            next_fps = started + FPS_EVERY;
+            if started < next {
+                // Only the frame rate is due.
+                if self.demand.fps && !self.demand.paused {
+                    self.fps_tick();
+                }
+                continue;
+            }
             if !self.demand.paused {
                 if self.last_describe.elapsed() >= DESCRIBE_EVERY {
                     self.describe(false);
@@ -381,10 +407,31 @@ impl Worker {
                 if let Ok(mut s) = self.shared.lock() {
                     s.info = Arc::new(info);
                     s.info_seq += 1;
+                    s.fresh = true;
                 }
             }
             Err(e) => self.record_error("describing hardware", e),
         }
+    }
+
+    /// Reads just the frame rate, and tells the UI if it changed.
+    fn fps_tick(&mut self) {
+        let (fps, access) = match catch_unwind(AssertUnwindSafe(|| self.sampler.sample_fps())) {
+            Ok(r) => r,
+            Err(e) => {
+                self.record_error("counting frames", e);
+                return;
+            }
+        };
+        {
+            let Ok(mut s) = self.shared.lock() else { return };
+            if s.fps == fps && s.fps_access == access {
+                return;
+            }
+            s.fps = fps;
+            s.fps_access = access;
+        }
+        (self.notify)();
     }
 
     fn record_error(&self, what: &str, e: Box<dyn std::any::Any + Send>) {
@@ -448,7 +495,10 @@ impl Worker {
                 startup_enabled: self.startup_count,
             });
         }
+        s.fps = frame.fps.clone();
+        s.fps_access = frame.fps_access;
         s.frame = Arc::new(frame);
+        s.fresh = true;
         s.sample_cost = cost;
         drop(s);
         (self.notify)();
@@ -651,6 +701,8 @@ fn push_history(h: &mut Histories, f: &Frame, info: &SystemInfo) {
         hist.shared.push_opt(g.shared_used.map(|v| v as f32));
     }
     h.fps.push_opt(f.fps.as_ref().map(|f| f.fps));
+    h.fps_low.push_opt(f.fps.as_ref().and_then(|f| f.low));
+    h.frame_ms.push_opt(f.fps.as_ref().map(|f| f.frame_ms));
 }
 
 #[cfg(test)]
@@ -663,6 +715,7 @@ mod tests {
     struct Fake {
         n: u64,
         panic_on: Option<u64>,
+        fps_reads: u32,
     }
 
     impl Sampler for Fake {
@@ -685,6 +738,10 @@ mod tests {
                 processes: req.processes.then(|| vec![RawProcess { pid: 42, created: 1, name: "a.exe".into(), cpu_time: n * 5_000_000, ..Default::default() }]),
                 ..Default::default()
             }
+        }
+        fn sample_fps(&mut self) -> (Option<FpsNow>, FpsAccess) {
+            self.fps_reads += 1;
+            (Some(FpsNow { pid: 7, name: "game".into(), fps: self.fps_reads as f32, frame_ms: 1.0, low: None }), FpsAccess::Ok)
         }
     }
 
@@ -713,7 +770,7 @@ mod tests {
         let notified = Arc::new(AtomicU32::new(0));
         let n2 = notified.clone();
         let c = Collector::spawn(
-            Box::new(Fake { n: 0, panic_on: None }),
+            Box::new(Fake { n: 0, panic_on: None, fps_reads: 0 }),
             Box::new(Resolver),
             Box::new(move || {
                 n2.fetch_add(1, Ordering::SeqCst);
@@ -739,7 +796,7 @@ mod tests {
 
     #[test]
     fn a_panicking_provider_does_not_stop_sampling() {
-        let c = Collector::spawn(Box::new(Fake { n: 0, panic_on: Some(2) }), Box::new(Resolver), Box::new(|| {}), Duration::from_millis(30), 10, Demand::default());
+        let c = Collector::spawn(Box::new(Fake { n: 0, panic_on: Some(2), fps_reads: 0 }), Box::new(Resolver), Box::new(|| {}), Duration::from_millis(30), 10, Demand::default());
         assert!(wait_for(&c, |s| s.last_error.is_some()));
         assert!(wait_for(&c, |s| s.frame.seq >= 3), "sampling continues after the failure");
     }
@@ -747,14 +804,32 @@ mod tests {
     #[test]
     fn processes_are_skipped_when_not_needed() {
         let demand = Demand { processes: false, ..Demand::default() };
-        let c = Collector::spawn(Box::new(Fake { n: 0, panic_on: None }), Box::new(Resolver), Box::new(|| {}), Duration::from_millis(30), 10, demand);
+        let c = Collector::spawn(Box::new(Fake { n: 0, panic_on: None, fps_reads: 0 }), Box::new(Resolver), Box::new(|| {}), Duration::from_millis(30), 10, demand);
         assert!(wait_for(&c, |s| s.frame.seq >= 2));
         assert!(!c.shared.lock().unwrap().frame.has_processes);
     }
 
     #[test]
+    fn frame_rate_is_read_between_samples() {
+        let demand = Demand { fps: true, ..Demand::default() };
+        let c = Collector::spawn(Box::new(Fake { n: 0, panic_on: None, fps_reads: 0 }), Box::new(Resolver), Box::new(|| {}), Duration::from_secs(10), 10, demand);
+        assert!(wait_for(&c, |s| s.fps.as_ref().is_some_and(|f| f.fps >= 3.0)), "read several times within a second");
+        let s = c.shared.lock().unwrap();
+        assert_eq!(s.frame.seq, 2, "without a full sample");
+        assert_eq!(s.hist.fps.len(), 2, "the graph keeps the full samples' pace");
+    }
+
+    #[test]
+    fn frame_rate_is_not_read_when_hidden() {
+        let c = Collector::spawn(Box::new(Fake { n: 0, panic_on: None, fps_reads: 0 }), Box::new(Resolver), Box::new(|| {}), Duration::from_secs(10), 10, Demand::default());
+        assert!(wait_for(&c, |s| s.frame.seq >= 2));
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(c.shared.lock().unwrap().fps.is_none());
+    }
+
+    #[test]
     fn history_is_bounded() {
-        let c = Collector::spawn(Box::new(Fake { n: 0, panic_on: None }), Box::new(Resolver), Box::new(|| {}), Duration::from_millis(5), 4, Demand::default());
+        let c = Collector::spawn(Box::new(Fake { n: 0, panic_on: None, fps_reads: 0 }), Box::new(Resolver), Box::new(|| {}), Duration::from_millis(5), 4, Demand::default());
         assert!(wait_for(&c, |s| s.frame.seq >= 12));
         let s = c.shared.lock().unwrap();
         assert_eq!(s.hist.cpu.len(), 4);

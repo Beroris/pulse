@@ -39,7 +39,7 @@ const SWATCHES: [Rgb; 8] = [
     (0x94, 0xa3, 0xb8),
 ];
 /// In the order the compact monitor shows them, and Settings lists them.
-const METRICS: [Metric; 7] = [Metric::Fps, Metric::Cpu, Metric::Memory, Metric::Gpu, Metric::GpuMemory, Metric::Disk, Metric::Network];
+const METRICS: [Metric; 9] = [Metric::Fps, Metric::FpsLow, Metric::FrameTime, Metric::Cpu, Metric::Memory, Metric::Gpu, Metric::GpuMemory, Metric::Disk, Metric::Network];
 /// The window base behind the title bar and sidebar.
 const DARK_BG: Rgb = (0x10, 0x10, 0x10);
 /// The first look for a new version, a little after starting. Then a tick each hour looks once a day.
@@ -352,7 +352,7 @@ fn compute_demand(s: &Settings, page: Page, main: bool, compact: bool, gpu_open:
         sensors: !s.reduced && ((main && matches!(page, Page::Overview | Page::Performance)) || compact),
         // Each engine has its own graph there. Elsewhere only the busiest engine is shown.
         gpu_engines: main && page == Page::Performance && gpu_open,
-        fps: compact && s.compact.metrics.contains(&Metric::Fps),
+        fps: compact && s.compact.metrics.iter().any(|m| m.counts_frames()),
         paused: false,
     }
 }
@@ -875,6 +875,14 @@ impl Ctrl {
         {
             let shared = self.collector.shared.clone();
             let Ok(mut sh) = shared.lock() else { return };
+            if !std::mem::take(&mut sh.fresh) {
+                // Only the frame rate moved, and only the compact monitor shows it.
+                drop(sh);
+                if self.st.borrow().compact_shown {
+                    self.render_compact();
+                }
+                return;
+            }
             let icons = std::mem::take(&mut sh.icons);
             let mut st = self.st.borrow_mut();
             for (id, px) in icons {
@@ -990,7 +998,7 @@ impl Ctrl {
         let metrics = {
             let st = self.st.borrow();
             let Ok(sh) = self.collector.shared.lock() else { return };
-            pages::compact(&st.s.compact.metrics, &st.frame, &st.info, &sh.hist)
+            pages::compact(&st.s.compact.metrics, &st.frame, (sh.fps.as_ref(), sh.fps_access), &st.info, &sh.hist)
         };
         util::sync(&self.m.compact, metrics);
     }
