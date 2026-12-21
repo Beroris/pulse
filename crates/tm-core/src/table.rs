@@ -1,7 +1,8 @@
 //! The process table: search, sorting and the three views.
 //!
 //! - **Grouped**: Apps (programs with a window), Background processes and Windows processes, each
-//!   with processes of the same program gathered under one expandable row.
+//!   with processes of the same program gathered under one expandable row. An app built on WebView2
+//!   also gathers the engine processes it started, so its row shows what the whole app uses.
 //! - **Tree**: processes under the process that started them.
 //! - **List**: every process on its own.
 //!
@@ -36,7 +37,7 @@ impl Section {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RowId {
     Section(Section),
-    /// Lower-case executable name.
+    /// Lower-case executable name of the program the group belongs to.
     Group(Arc<str>),
     Proc(ProcKey),
 }
@@ -103,7 +104,8 @@ impl Agg {
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowKind {
     Section { section: Section, groups: usize },
-    Group { members: Vec<usize> },
+    /// `lead` is the process the group is named after. A search can leave it out of `members`.
+    Group { members: Vec<usize>, lead: usize },
     Proc { index: usize },
 }
 
@@ -314,6 +316,47 @@ fn is_system(p: &ProcNow) -> bool {
     p.key.pid <= 4 || p.meta.as_ref().is_some_and(|m| m.system)
 }
 
+/// The WebView2 engine. Every app built on it runs its pages in processes of this one program, so
+/// by name alone they would all land in one group, and each app would show only its small host.
+const ENGINE: &str = "msedgewebview2.exe";
+
+fn index_by_pid(procs: &[ProcNow]) -> HashMap<u32, usize> {
+    procs.iter().enumerate().filter(|(_, p)| !hidden(p)).map(|(i, p)| (p.key.pid, i)).collect()
+}
+
+/// The process that started `i`. A parent only counts if it started before the child: otherwise
+/// the parent's PID was reused by an unrelated process after the real parent exited.
+fn parent_of(procs: &[ProcNow], by_pid: &HashMap<u32, usize>, i: usize) -> Option<usize> {
+    let p = &procs[i];
+    let &pi = by_pid.get(&p.ppid)?;
+    (pi != i && procs[pi].key.created <= p.key.created).then_some(pi)
+}
+
+/// The process whose group `i` belongs to: itself, or for an engine process, the app that started
+/// the engine. An engine process whose app has gone stays with the other engine processes.
+fn lead_of(procs: &[ProcNow], by_pid: &HashMap<u32, usize>, i: usize) -> usize {
+    if !procs[i].name.eq_ignore_ascii_case(ENGINE) {
+        return i;
+    }
+    let mut cur = i;
+    // Engine processes start one another, a few levels deep at most.
+    for _ in 0..16 {
+        match parent_of(procs, by_pid, cur) {
+            Some(pi) if procs[pi].name.eq_ignore_ascii_case(ENGINE) => cur = pi,
+            Some(pi) => return pi,
+            None => break,
+        }
+    }
+    i
+}
+
+/// The group `key` is shown under in the grouped view.
+pub fn group_key(procs: &[ProcNow], key: ProcKey) -> Option<Arc<str>> {
+    let i = procs.iter().position(|p| p.key == key)?;
+    let lead = lead_of(procs, &index_by_pid(procs), i);
+    Some(procs[lead].name.to_lowercase().into())
+}
+
 /// Lays out the table rows for `procs`.
 pub fn build(procs: &[ProcNow], q: &Query) -> Vec<Row> {
     let matcher = Matcher::new(q.search);
@@ -334,13 +377,19 @@ fn build_list(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> {
 
 fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> {
     // Group by program (lower-case executable name), keeping first-seen order for stability.
+    let by_pid = index_by_pid(procs);
     let mut order: Vec<Arc<str>> = Vec::new();
     let mut groups: HashMap<Arc<str>, Vec<usize>> = HashMap::new();
     for (i, p) in procs.iter().enumerate() {
-        if hidden(p) || m.is_some_and(|m| !m.matches(p)) {
+        if hidden(p) {
             continue;
         }
-        let key: Arc<str> = p.name.to_lowercase().into();
+        let lead = lead_of(procs, &by_pid, i);
+        // Searching for an app finds its engine processes too, so its total stays whole.
+        if m.is_some_and(|m| !m.matches(p) && (lead == i || !m.matches(&procs[lead]))) {
+            continue;
+        }
+        let key: Arc<str> = procs[lead].name.to_lowercase().into();
         groups
             .entry(key.clone())
             .or_insert_with(|| {
@@ -349,20 +398,21 @@ fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> 
             })
             .push(i);
     }
-    let mut sections: [(Section, Vec<(Arc<str>, Vec<usize>, Agg)>); 3] = [(Section::Apps, vec![]), (Section::Background, vec![]), (Section::Windows, vec![])];
+    let mut sections: [(Section, Vec<(Arc<str>, Vec<usize>, Agg, usize)>); 3] = [(Section::Apps, vec![]), (Section::Background, vec![]), (Section::Windows, vec![])];
     for key in order {
         let mut members = groups.remove(&key).unwrap_or_default();
-        let section = if members.iter().any(|&i| procs[i].has_window) {
+        sorted_indexes(procs, &mut members, q);
+        let lead = lead_of(procs, &by_pid, members[0]);
+        let section = if procs[lead].has_window || members.iter().any(|&i| procs[i].has_window) {
             Section::Apps
         } else if members.iter().all(|&i| is_system(&procs[i])) {
             Section::Windows
         } else {
             Section::Background
         };
-        sorted_indexes(procs, &mut members, q);
         let agg = Agg::of(members.iter().map(|&i| &procs[i]));
         let slot = sections.iter_mut().find(|(s, _)| *s == section).expect("section");
-        slot.1.push((key, members, agg));
+        slot.1.push((key, members, agg, lead));
     }
     let searching = m.is_some();
     let mut rows = Vec::new();
@@ -371,7 +421,7 @@ fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> 
             continue;
         }
         list.sort_by(|a, b| {
-            let (pa, pb) = (&procs[a.1[0]], &procs[b.1[0]]);
+            let (pa, pb) = (&procs[a.3], &procs[b.3]);
             let o = match cmp_agg(&a.2, &b.2, q.sort) {
                 Some(o) => o,
                 None if q.sort == Column::Name => cmp_ci(&group_name(pa, q.friendly), &group_name(pb, q.friendly)),
@@ -394,7 +444,7 @@ fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> 
         if !section_open {
             continue;
         }
-        for (key, members, agg) in list {
+        for (key, members, agg, lead) in list {
             if members.len() == 1 {
                 let i = members[0];
                 rows.push(Row { id: RowId::Proc(procs[i].key), kind: RowKind::Proc { index: i }, depth: 0, expandable: false, expanded: false, dim: false, agg: None });
@@ -411,7 +461,7 @@ fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> 
             } else {
                 Vec::new()
             };
-            rows.push(Row { id: gid, kind: RowKind::Group { members }, depth: 0, expandable: true, expanded: open, dim: false, agg: Some(agg) });
+            rows.push(Row { id: gid, kind: RowKind::Group { members, lead }, depth: 0, expandable: true, expanded: open, dim: false, agg: Some(agg) });
             rows.extend(children);
         }
     }
@@ -419,14 +469,8 @@ fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> 
 }
 
 fn build_tree(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> {
-    let by_pid: HashMap<u32, usize> = procs.iter().enumerate().filter(|(_, p)| !hidden(p)).map(|(i, p)| (p.key.pid, i)).collect();
-    // A parent only counts if it started before the child: otherwise the parent's PID was reused
-    // by an unrelated process after the real parent exited.
-    let parent_of = |i: usize| -> Option<usize> {
-        let p = &procs[i];
-        let &pi = by_pid.get(&p.ppid)?;
-        (pi != i && procs[pi].key.created <= p.key.created).then_some(pi)
-    };
+    let by_pid = index_by_pid(procs);
+    let parent_of = |i: usize| parent_of(procs, &by_pid, i);
     let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut roots = Vec::new();
     for &i in by_pid.values() {
@@ -671,7 +715,7 @@ mod tests {
             .iter()
             .map(|r| match &r.kind {
                 RowKind::Section { section, groups } => format!("[{} {groups}]", section.label()),
-                RowKind::Group { members } => format!("{} x{}", procs[members[0]].name, members.len()),
+                RowKind::Group { members, .. } => format!("{} x{}", procs[members[0]].name, members.len()),
                 RowKind::Proc { index } => procs[*index].name.to_string(),
             })
             .collect();
@@ -764,6 +808,90 @@ mod tests {
         let rows = build(&procs, &q(ViewMode::Tree, Column::Pid, false, "", &t));
         let ids = pids(&rows, &procs);
         assert!(ids.contains(&300) && !ids.contains(&301) && !ids.contains(&302));
+    }
+
+    /// Two apps built on WebView2, each with a small host and its own engine processes.
+    fn webview_apps() -> Vec<ProcNow> {
+        let mut v = sample();
+        v.push(p(700, 200, "drift.exe", 0.0, 5_000));
+        v.push(p(701, 700, "msedgewebview2.exe", 1.0, 90_000));
+        v.push(p(702, 701, "msedgewebview2.exe", 3.0, 300_000));
+        v.push(p(703, 701, "msedgewebview2.exe", 0.0, 200_000));
+        v.push(p(800, 200, "notes.exe", 0.0, 8_000));
+        v.push(p(801, 800, "msedgewebview2.exe", 0.0, 60_000));
+        v.push(p(802, 801, "msedgewebview2.exe", 0.0, 40_000));
+        v[8].has_window = true;
+        v
+    }
+
+    fn group<'a>(rows: &'a [Row], name: &str) -> Option<&'a Row> {
+        rows.iter().find(|r| r.id == RowId::Group(name.into()))
+    }
+
+    fn members(row: &Row, procs: &[ProcNow]) -> Vec<u32> {
+        match &row.kind {
+            RowKind::Group { members, .. } => members.iter().map(|&i| procs[i].key.pid).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_app_counts_the_engine_processes_it_started() {
+        let procs = webview_apps();
+        let t = HashSet::new();
+        let rows = build(&procs, &q(ViewMode::Grouped, Column::Memory, true, "", &t));
+        let drift = group(&rows, "drift.exe").expect("drift is a group");
+        assert_eq!(drift.agg.unwrap().private_ws, 595_000, "the host and its three engine processes");
+        assert_eq!(members(drift, &procs), vec![702, 703, 701, 700], "sorted by memory, biggest first");
+        assert!(matches!(drift.kind, RowKind::Group { lead, .. } if procs[lead].key.pid == 700), "named after the host, not its biggest process");
+        let notes = group(&rows, "notes.exe").expect("notes is a group");
+        assert_eq!(notes.agg.unwrap().private_ws, 108_000);
+        assert!(group(&rows, "msedgewebview2.exe").is_none(), "no engine process is left on its own");
+        // Drift has a window, so it sits under Apps with its engine; Notes has none.
+        let section_of = |id: &RowId| {
+            let mut current = None;
+            for r in &rows {
+                if let RowKind::Section { section, .. } = r.kind {
+                    current = Some(section);
+                }
+                if &r.id == id {
+                    return current;
+                }
+            }
+            None
+        };
+        assert_eq!(section_of(&drift.id), Some(Section::Apps));
+        assert_eq!(section_of(&notes.id), Some(Section::Background));
+        assert_eq!(group_key(&procs, ProcKey { pid: 703, created: 703 }).as_deref(), Some("drift.exe"));
+        assert_eq!(group_key(&procs, ProcKey { pid: 300, created: 300 }).as_deref(), Some("chrome.exe"));
+    }
+
+    #[test]
+    fn engine_processes_without_their_app_stay_together() {
+        let mut procs = webview_apps();
+        // Notes has exited; its engine processes are still closing.
+        procs.retain(|p| p.key.pid != 800);
+        let t = HashSet::new();
+        let rows = build(&procs, &q(ViewMode::Grouped, Column::Memory, true, "", &t));
+        let engine = group(&rows, "msedgewebview2.exe").expect("the leftover engine processes");
+        assert_eq!(members(engine, &procs), vec![801, 802]);
+        assert_eq!(group(&rows, "drift.exe").unwrap().agg.unwrap().count, 4);
+    }
+
+    #[test]
+    fn searching_for_an_app_keeps_its_total_whole() {
+        let procs = webview_apps();
+        let t = HashSet::new();
+        let rows = build(&procs, &q(ViewMode::Grouped, Column::Memory, true, "drift", &t));
+        let drift = group(&rows, "drift.exe").expect("drift is a group");
+        assert_eq!(drift.agg.unwrap().private_ws, 595_000);
+        assert!(group(&rows, "notes.exe").is_none());
+        // Searching for the engine shows each app's engine processes under that app.
+        let rows = build(&procs, &q(ViewMode::Grouped, Column::Memory, true, "webview", &t));
+        let drift = group(&rows, "drift.exe").expect("drift's engine processes");
+        assert_eq!(members(drift, &procs), vec![702, 703, 701]);
+        assert!(matches!(drift.kind, RowKind::Group { lead, .. } if procs[lead].key.pid == 700), "still named after the app");
+        assert_eq!(members(group(&rows, "notes.exe").unwrap(), &procs), vec![801, 802]);
     }
 
     #[test]

@@ -136,8 +136,8 @@ impl Table {
                 }
                 RowId::Group(name) => {
                     let members: Vec<&ProcNow> = match self.rows.iter().find(|r| &r.id == id).map(|r| &r.kind) {
-                        Some(RowKind::Group { members }) => members.iter().map(|&i| &self.procs[i]).collect(),
-                        _ => self.procs.iter().filter(|p| p.name.to_lowercase() == **name).collect(),
+                        Some(RowKind::Group { members, .. }) => members.iter().map(|&i| &self.procs[i]).collect(),
+                        _ => self.procs.iter().filter(|p| table::group_key(&self.procs, p.key).is_some_and(|k| k == *name)).collect(),
                     };
                     for p in members {
                         if seen.insert(p.key) {
@@ -278,15 +278,15 @@ impl Table {
     /// Makes sure `key` is visible (its group open) and selects it.
     pub fn reveal(&mut self, key: ProcKey, s: &Settings) {
         self.search.clear();
-        if let Some(p) = self.proc_by_key(key) {
-            let group = RowId::Group(p.name.to_lowercase().into());
-            self.toggled.insert(group);
+        let group = table::group_key(&self.procs, key).map(RowId::Group);
+        if let Some(group) = &group {
+            self.toggled.insert(group.clone());
         }
         self.rebuild(s);
         if self.index_of(&RowId::Proc(key)).is_none() {
             // In the grouped view the toggled set may have closed it instead; undo that.
-            if let Some(p) = self.proc_by_key(key) {
-                self.toggled.remove(&RowId::Group(p.name.to_lowercase().into()));
+            if let Some(group) = &group {
+                self.toggled.remove(group);
             }
             self.rebuild(s);
         }
@@ -316,13 +316,14 @@ impl Table {
                 d.selected = false;
                 s.columns.iter().map(|_| CellData::default()).collect()
             }
-            RowKind::Group { members } => {
-                let first = &self.procs[members[0]];
+            RowKind::Group { members, lead } => {
+                // The process the group is named after: for an app and its engine, the app.
+                let first = &self.procs[*lead];
                 let agg = r.agg.unwrap_or_else(|| Agg::of(members.iter().map(|&i| &self.procs[i])));
                 d.kind = 1;
                 d.name = table::group_name(first, s.friendly_names).as_ref().into();
                 d.count = format!("({})", members.len()).into();
-                if let Some(img) = members.iter().find_map(|&i| self.procs[i].meta.as_ref().and_then(|m| m.icon)).and_then(|id| cx.icons.get(&id)) {
+                if let Some(img) = std::iter::once(lead).chain(members).find_map(|&i| self.procs[i].meta.as_ref().and_then(|m| m.icon)).and_then(|id| cx.icons.get(&id)) {
                     d.icon = img.clone();
                     d.has_icon = true;
                 }
@@ -379,7 +380,7 @@ impl Table {
             format!("{} processes", format::count(total as u64))
         } else {
             let shown = self.rows.iter().filter(|r| matches!(r.kind, RowKind::Proc { .. }) && !r.dim).count()
-                + self.rows.iter().filter_map(|r| if let RowKind::Group { members } = &r.kind { (!r.expanded).then_some(members.len()) } else { None }).sum::<usize>();
+                + self.rows.iter().filter_map(|r| if let RowKind::Group { members, .. } = &r.kind { (!r.expanded).then_some(members.len()) } else { None }).sum::<usize>();
             format!("{} of {} match", format::count(shown as u64), format::count(total as u64))
         };
         if let Some(cpu) = f.cpu.total {
