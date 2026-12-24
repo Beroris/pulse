@@ -62,7 +62,7 @@ It needs 64-bit Windows 10 version 1809 or newer, or Windows 11. So far it has b
 Windows keeps Ctrl+Shift+Esc for Task Manager, but it lets you choose a program to start in place of Task Manager. Process Explorer's "Replace Task Manager" uses the same setting: a `Debugger` value under
 
 ```
-HKEY_LOCAL_MACHINESOFTWAREMicrosoftWindows NTCurrentVersionImage File Execution Options	askmgr.exe
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe
 ```
 
 that holds the path of Pulse's exe. A few things follow from that:
@@ -73,7 +73,7 @@ that holds the path of Pulse's exe. A few things follow from that:
 - If Ctrl+Shift+Esc ever opens nothing, the setting points at a copy that has gone. Turn the switch on in any copy of Pulse to point it there, or delete the value yourself from an administrator terminal:
 
   ```
-  reg delete "HKLMSOFTWAREMicrosoftWindows NTCurrentVersionImage File Execution Options	askmgr.exe" /v Debugger /f
+  reg delete "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe" /v Debugger /f
   ```
 
 ## Running it from other tools
