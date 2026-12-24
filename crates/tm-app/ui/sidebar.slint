@@ -45,11 +45,8 @@ component NavItem inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
-        // Going to a page puts the focus on that page (see settle-focus in app.slint).
-        clicked => {
-            if root.index < 0 { kf.focus(); }
-            root.go();
-        }
+        // Not kept here: the line may go, and Enter should do nothing after a click.
+        clicked => { App.settle-focus(); root.go(); }
     }
     // From the keyboard the focus stays in the list, to go on to the next one.
     kf := KeyFocus { activated => { root.go(); if root.index >= 0 { kf.keep(); } } }
@@ -118,7 +115,7 @@ export component Sidebar inherits Rectangle {
                 y: 2px;
                 icon: Icons.sidebar;
                 tip: "Collapse sidebar  Ctrl+B";
-                clicked => { App.toggle-sidebar(); }
+                clicked => { App.toggle-sidebar(); App.settle-focus(); }
             }
         }
         if App.sidebar-compact: HorizontalLayout {
@@ -126,7 +123,7 @@ export component Sidebar inherits Rectangle {
             IconButton {
                 icon: Icons.sidebar;
                 tip: "Expand sidebar  Ctrl+B";
-                clicked => { App.toggle-sidebar(); }
+                clicked => { App.toggle-sidebar(); App.settle-focus(); }
             }
         }
     }

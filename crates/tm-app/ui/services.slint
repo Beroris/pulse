@@ -18,7 +18,7 @@ component ServiceItem inherits Rectangle {
     accessible-label: data.display + ", " + data.status;
     accessible-item-selected: data.selected;
     ta := TouchArea {
-        clicked => { App.service-select(root.index); }
+        clicked => { App.settle-focus(); App.service-select(root.index); }
         pointer-event(e) => {
             if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
                 App.service-select(root.index);
@@ -130,7 +130,7 @@ export component ServicesPage inherits Rectangle {
                                 row-height: 40px;
                                 pad-left: i == 0 ? 12px : 10px;
                                 column: c;
-                                clicked => { App.service-sort(i); }
+                                clicked => { App.settle-focus(); App.service-sort(i); }
                                 resize-started => { App.service-resize-started(root.fill-w); }
                                 resized(w) => { App.service-resized(i, w); }
                                 context(x, y) => { Menus.show([{ id: "service-reset-columns", title: "Reset column widths", icon: Icons.restart }], [], x, y); }
@@ -181,7 +181,7 @@ export component ServicesPage inherits Rectangle {
                             Text { text: App.service-display; color: Theme.text; font-size: Theme.heading; font-weight: 600; wrap: word-wrap; }
                             Text { text: App.service-name + " · " + App.service-status; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
                         }
-                        IconButton { icon: Icons.close; tip: "Close"; clicked => { App.service-select(-1); } }
+                        IconButton { icon: Icons.close; tip: "Close"; clicked => { App.service-select(-1); App.settle-focus(); } }
                     }
                     HorizontalLayout {
                         spacing: 6px;

@@ -1,7 +1,7 @@
 import "../../../assets/fonts/GeistVariable.ttf";
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
-import { Icon, Button, Card } from "widgets.slint";
+import { Icon, Button, Card, Lists } from "widgets.slint";
 import { MenuHost, Menus } from "menu.slint";
 import { Palette } from "std-widgets.slint";
 import { Sidebar } from "sidebar.slint";
@@ -37,17 +37,27 @@ export component MainWindow inherits Window {
         if App.page == 1 { processes.focus-search(); }
     }
     // Shortcuts only work while something has the focus, and a page takes its own with it when it
-    // closes. A dialog keeps it.
+    // closes. A dialog or a menu keeps it.
     public function settle-focus() {
-        if !App.dialog-open {
+        if !App.dialog-open && !Menus.open {
             if App.page == 1 { processes.focus-table(); } else { keys.focus(); }
         }
     }
+    // Slint drops the focus when what has it is scrolled out of sight. The controller clears `heard`
+    // as a key arrives, and calls this after it: true when nothing had the focus, and now something does.
+    in-out property <bool> heard;
+    public function recover-focus() -> bool {
+        if root.heard || App.dialog-open || Menus.open || Lists.open { return false; }
+        root.settle-focus();
+        return true;
+    }
+    public function close-menu() { Menus.open = false; }
     public function focus-table() {
         if App.page == 1 { processes.focus-table(); }
     }
 
     keys := FocusScope {
+        capture-key-pressed(e) => { root.heard = true; reject }
         // Shortcuts reach here when nothing inside handled them.
         key-pressed(e) => {
             if e.modifiers.control && !e.modifiers.alt {
@@ -61,6 +71,8 @@ export component MainWindow inherits Window {
                 if e.text == "m" || e.text == "M" { App.open-compact(); return accept; }
                 if e.text == "b" || e.text == "B" { App.toggle-sidebar(); return accept; }
             }
+            // The dialog hears this itself while it has the focus.
+            if e.text == Key.Escape && App.dialog-open { App.dialog-cancelled(); return accept; }
             if e.text == Key.F5 { App.shortcut("refresh"); return accept; }
             reject
         }

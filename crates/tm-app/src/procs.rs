@@ -654,6 +654,44 @@ mod tests {
     }
 
     #[test]
+    fn a_big_selection_matches_the_table() {
+        // Past a few rows the selection is looked up another way. Both must agree.
+        let mut s = Settings::default();
+        s.view = ViewMode::Grouped;
+        s.sort = Column::Name;
+        s.sort_desc = false;
+        let mut t = Table::default();
+        let mut all: Vec<ProcNow> = (1..=12).map(|i| p(i * 10, &format!("p{i:02}.exe"))).collect();
+        all.extend([p(200, "many.exe"), p(210, "many.exe"), p(220, "many.exe")]);
+        t.procs = Arc::new(all);
+        t.rebuild(&s);
+        let in_order = |t: &Table| -> Vec<u32> {
+            let mut out = Vec::new();
+            for r in t.rows.iter().filter(|r| t.selected.contains(&r.id)) {
+                match (&r.id, &r.kind) {
+                    (RowId::Proc(k), _) => out.push(k.pid),
+                    (_, RowKind::Group { members, .. }) => out.extend(members.iter().map(|&i| t.procs[i].key.pid)),
+                    _ => {}
+                }
+            }
+            let mut seen = HashSet::new();
+            out.retain(|p| seen.insert(*p));
+            out
+        };
+        assert!(t.rows.iter().any(|r| matches!(r.id, RowId::Group(_))), "the three helpers share a row");
+        t.selected = t.rows.iter().map(|r| r.id.clone()).collect();
+        // A member of a selected group, on its own too: still counted once.
+        t.selected.insert(RowId::Proc(ProcKey { pid: 210, created: 210 }));
+        assert!(t.selected.len() > 8);
+        let got: Vec<u32> = t.selected_procs().iter().map(|p| p.key.pid).collect();
+        assert_eq!(got, in_order(&t));
+        assert_eq!(got.len(), 15);
+        t.selected = t.rows.iter().take(4).map(|r| r.id.clone()).collect();
+        let got: Vec<u32> = t.selected_procs().iter().map(|p| p.key.pid).collect();
+        assert_eq!(got, in_order(&t));
+    }
+
+    #[test]
     fn keyboard_moves_and_clamps() {
         let (mut t, _) = table();
         assert_eq!(t.move_cursor(1, false), Some(0), "first press lands on the first row");

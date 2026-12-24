@@ -154,7 +154,7 @@ export component IconButton inherits Rectangle {
     ta := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { fs.focus(); root.clicked(); }
     }
     fs := FocusScope {
         // The touch area takes clicks; a focus scope on top would swallow the first one to take focus.
@@ -348,6 +348,11 @@ export component SearchBox inherits Rectangle {
     }
 }
 
+// Whether a Select has its list open: keys belong to the list then.
+export global Lists {
+    in-out property <bool> open;
+}
+
 // A drop-down list of choices.
 export component Select inherits Rectangle {
     in property <[string]> options;
@@ -386,20 +391,22 @@ export component Select inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
-        clicked => { fs.focus(); popup.show(); }
+        clicked => { fs.focus(); root.show-list(); }
     }
     fs := FocusScope {
         // The touch area takes clicks; a focus scope on top would swallow the first one to take focus.
         focus-on-click: false;
-        focus-gained(r) => { root.keyed = r == FocusReason.tab-navigation; }
+        // Also when its list closes, which gives the focus back.
+        focus-gained(r) => { Lists.open = false; root.keyed = r == FocusReason.tab-navigation; }
         key-pressed(e) => {
             if e.text == Key.UpArrow && root.selected > 0 { root.selected -= 1; root.changed(root.selected); return accept; }
             if e.text == Key.DownArrow && root.selected < root.options.length - 1 { root.selected += 1; root.changed(root.selected); return accept; }
-            if e.text == " " || e.text == Key.Return { popup.show(); return accept; }
+            if e.text == " " || e.text == Key.Return { root.show-list(); return accept; }
             reject
         }
     }
     FocusRing { show: fs.has-focus && root.keyed; border-radius: root.border-radius; }
+    function show-list() { Lists.open = true; popup.show(); }
     popup := PopupWindow {
         x: 0;
         y: root.height + 4px;
@@ -428,7 +435,9 @@ export component Select inherits Rectangle {
                         }
                     }
                     ita := TouchArea {
-                        clicked => { root.selected = i; root.changed(i); }
+                        // Closed first: closing hands the focus back here, and what follows may open a
+                        // dialog that has to keep it.
+                        clicked => { root.selected = i; popup.close(); root.changed(i); }
                     }
                 }
             }

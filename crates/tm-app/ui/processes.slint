@@ -159,7 +159,7 @@ component DetailsPanel inherits Card {
                 Text { text: App.details-title; color: Theme.text; font-size: Theme.heading; font-weight: 600; overflow: elide; }
                 Text { text: App.details-subtitle; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
             }
-            IconButton { icon: Icons.close; tip: "Close"; clicked => { App.close-details(); } y: 0; }
+            IconButton { icon: Icons.close; tip: "Close"; clicked => { App.close-details(); App.settle-focus(); } y: 0; }
         }
         HorizontalLayout {
             spacing: 6px;
@@ -355,7 +355,7 @@ export component ProcessesPage inherits Rectangle {
                                 width: root.name-w;
                                 pad-left: 12px;
                                 column: App.name-column;
-                                clicked => { App.sort-by(0); }
+                                clicked => { App.settle-focus(); App.sort-by(0); }
                                 resize-started => { App.column-resize-started(root.name-w); }
                                 resized(w) => { App.column-resized(0, w); }
                                 context(x, y) => { root.open-view-menu(x, y); }
@@ -363,7 +363,7 @@ export component ProcessesPage inherits Rectangle {
                             for c[i] in App.columns: HeaderCell {
                                 width: c.width;
                                 column: c;
-                                clicked => { App.sort-by(i + 1); }
+                                clicked => { App.settle-focus(); App.sort-by(i + 1); }
                                 resize-started => { App.column-resize-started(root.name-w); }
                                 resized(w) => { App.column-resized(i + 1, w); }
                                 context(x, y) => { root.open-view-menu(x, y); }

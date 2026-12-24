@@ -871,7 +871,23 @@ impl Ctrl {
                 winit::event::WindowEvent::ScaleFactorChanged { .. } => {
                     Timer::single_shot(Duration::ZERO, || with(|c| c.apply_scale()));
                 }
-                winit::event::WindowEvent::Focused(focused) => c.shell.set_in_front(*focused),
+                // Hiding to the tray from minimized shows the window for a moment.
+                winit::event::WindowEvent::Focused(focused) => c.shell.set_in_front(*focused && c.st.try_borrow().is_ok_and(|st| st.main_shown)),
+                winit::event::WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() && !event.repeat => {
+                    use winit::keyboard::{Key, NamedKey};
+                    // The keys shortcuts and the table start with. Ctrl arrives before the letter, so
+                    // finding the focus again here is in time for Ctrl+2.
+                    if let Key::Named(k @ (NamedKey::Control | NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Delete | NamedKey::F5)) = event.logical_key {
+                        c.main.set_heard(false);
+                        Timer::single_shot(Duration::ZERO, move || {
+                            with(|c| {
+                                if c.main.invoke_recover_focus() && k == NamedKey::F5 {
+                                    c.refresh_current();
+                                }
+                            })
+                        });
+                    }
+                }
                 _ => {}
             }
             EventResult::Propagate
@@ -1642,7 +1658,9 @@ impl Ctrl {
             }
             st.services.loading = true;
         }
-        self.app().set_services_loading(true);
+        // Only the first time: the page reads them again every few seconds.
+        let first = self.st.borrow().services.list.is_empty();
+        self.app().set_services_loading(first);
         let control = self.control.clone();
         std::thread::spawn(move || {
             let r = control.services(full);
@@ -2037,6 +2055,7 @@ impl Ctrl {
             let mut st = self.st.borrow_mut();
             std::mem::replace(&mut st.page, page)
         };
+        self.main.invoke_close_menu();
         self.app().set_page(page.index());
         self.update_demand();
         if page == Page::Processes && prev != Page::Processes {
@@ -2433,10 +2452,7 @@ impl Ctrl {
         self.shell.set_in_front(true);
         // Windows may keep another program in front, and then says nothing to this window.
         self.front_timer.start(TimerMode::SingleShot, Duration::from_secs(5), || {
-            with(|c| {
-                let front = c.main.window().with_winit_window(|w| w.has_focus()).unwrap_or(false);
-                c.shell.set_in_front(front);
-            })
+            with(|c| c.check_in_front());
         });
         let first = !self.st.borrow().main_shown;
         let w = self.main.window();
@@ -2522,6 +2538,13 @@ impl Ctrl {
         });
     }
 
+    /// Reads whether the window is in front, where Windows may not have said.
+    fn check_in_front(&self) {
+        let shown = self.st.borrow().main_shown;
+        let front = shown && self.main.window().with_winit_window(|w| w.has_focus()).unwrap_or(false);
+        self.shell.set_in_front(front);
+    }
+
     fn minimized_changed(self: &Rc<Self>, minimized: bool) {
         let to_tray = { let st = self.st.borrow(); st.s.tray_icon && st.s.minimize_to_tray };
         if minimized && to_tray {
@@ -2531,6 +2554,7 @@ impl Ctrl {
         }
         self.update_demand();
         if !minimized {
+            self.check_in_front();
             self.render_page();
         }
     }
@@ -2724,6 +2748,7 @@ impl Ctrl {
     #[allow(clippy::too_many_arguments)]
     fn ask(&self, title: &str, body: &str, lines: Vec<String>, confirm: &str, danger: bool, shield: bool, then: impl FnOnce(&Rc<Ctrl>) + 'static) {
         self.st.borrow_mut().dialog = Some(Box::new(then));
+        self.main.invoke_close_menu();
         let app = self.app();
         app.set_dialog_title(title.into());
         app.set_dialog_body(body.into());

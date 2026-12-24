@@ -18,7 +18,7 @@ component StartupItem inherits Rectangle {
     accessible-label: data.name + (data.enabled ? ", enabled" : ", disabled");
     accessible-item-selected: data.selected;
     ta := TouchArea {
-        clicked => { App.startup-select(root.index); }
+        clicked => { App.settle-focus(); App.startup-select(root.index); }
         pointer-event(e) => {
             if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
                 App.startup-select(root.index);
@@ -140,7 +140,7 @@ export component StartupPage inherits Rectangle {
                                 row-height: 40px;
                                 pad-left: i == 0 ? 12px : 10px;
                                 column: c;
-                                clicked => { App.startup-sort(i); }
+                                clicked => { App.settle-focus(); App.startup-sort(i); }
                                 resize-started => { App.startup-resize-started(root.fill-w); }
                                 resized(w) => { App.startup-resized(i, w); }
                                 context(x, y) => { Menus.show([{ id: "startup-reset-columns", title: "Reset column widths", icon: Icons.restart }], [], x, y); }
@@ -187,7 +187,7 @@ export component StartupPage inherits Rectangle {
                             Text { text: App.startup-name; color: Theme.text; font-size: Theme.heading; font-weight: 600; overflow: elide; }
                             Text { text: App.startup-publisher; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
                         }
-                        IconButton { icon: Icons.close; tip: "Close"; clicked => { App.startup-select(-1); } }
+                        IconButton { icon: Icons.close; tip: "Close"; clicked => { App.startup-select(-1); App.settle-focus(); } }
                     }
                     HorizontalLayout {
                         spacing: 6px;
