@@ -60,6 +60,9 @@ pub struct FileInfo {
 
 /// Finds slow-changing process metadata. Owned by a low-priority background thread.
 pub trait MetaResolver: Send {
+    /// Called once on the thread the lookups run on, before the first: the place to lower its
+    /// priority.
+    fn begin(&mut self) {}
     /// Executable path, owner and start time. Quick; called once per new process.
     fn identify(&mut self, key: ProcKey, name: &str) -> Identity;
     /// Description, publisher and icon of an executable. Slow; called once per path.

@@ -224,6 +224,7 @@ impl Collector {
                     meta_rx: meta_done_rx,
                     startup_count: None,
                     ticks: 0,
+                    services_new: true,
                     last_describe: Instant::now(),
                     seq: 0,
                 };
@@ -261,6 +262,7 @@ fn metadata_worker(mut resolver: Box<dyn MetaResolver>, rx: Receiver<(ProcKey, A
     }
     let mut files: HashMap<String, FileEntry> = HashMap::new();
     let mut next_icon = 1u32;
+    let _ = catch_unwind(AssertUnwindSafe(|| resolver.begin()));
     while let Ok((key, name)) = rx.recv() {
         let result = catch_unwind(AssertUnwindSafe(|| {
             let id = resolver.identify(key, &name);
@@ -307,6 +309,8 @@ struct Worker {
     meta_rx: Receiver<(ProcKey, ProcMeta)>,
     startup_count: Option<u32>,
     ticks: u64,
+    /// Service names are wanted and haven't been read since: read them on the next tick.
+    services_new: bool,
     last_describe: Instant,
     seq: u64,
 }
@@ -344,6 +348,7 @@ impl Worker {
                             let woke = self.demand.paused && !d.paused;
                             let more = (d.processes && !self.demand.processes) || (d.process_gpu && !self.demand.process_gpu) || (d.gpu_engines && !self.demand.gpu_engines);
                             let paused = d.paused && !self.demand.paused;
+                            self.services_new |= d.services && !self.demand.services;
                             self.demand = d;
                             if paused {
                                 let _ = catch_unwind(AssertUnwindSafe(|| self.sampler.pause()));
@@ -443,8 +448,8 @@ impl Worker {
 
     fn request(&self) -> SampleRequest {
         let d = self.demand;
-        // Services rarely change owner: refresh them every fifth tick.
-        let services_due = self.ticks % 5 == 0;
+        // Services rarely change owner: refresh them every fifth tick, and as soon as they're wanted.
+        let services_due = self.ticks % 5 == 0 || self.services_new;
         SampleRequest {
             processes: d.processes,
             windows: d.processes && d.windows,
@@ -472,6 +477,9 @@ impl Worker {
         };
         let cost = at.elapsed();
         self.ticks += 1;
+        if req.services {
+            self.services_new = false;
+        }
         let secs = self.prev_at.map(|p| at.duration_since(p).as_secs_f64());
         let info = self.shared.lock().map(|s| s.info.clone()).unwrap_or_default();
         let frame = self.compute(&raw, secs, &info, req);
@@ -763,6 +771,39 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         false
+    }
+
+    #[test]
+    fn services_are_read_as_soon_as_they_are_wanted() {
+        /// Counts the samples since services were first asked for, until one reads them.
+        struct Counts(Arc<AtomicU32>, Arc<AtomicU32>);
+        impl Sampler for Counts {
+            fn describe(&mut self, _full: bool) -> SystemInfo {
+                SystemInfo::default()
+            }
+            fn sample(&mut self, req: &SampleRequest) -> RawSample {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                if req.services {
+                    let _ = self.1.compare_exchange(0, self.0.load(Ordering::SeqCst), Ordering::SeqCst, Ordering::SeqCst);
+                }
+                RawSample::default()
+            }
+            fn sample_fps(&mut self) -> (Option<FpsNow>, FpsAccess) {
+                (None, FpsAccess::Ok)
+            }
+        }
+        let (samples, read_at) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+        let without = Demand { services: false, ..Default::default() };
+        // An hour between ticks: at most four samples happen here (two at the start, one for each
+        // refresh), so the regular every-fifth-tick read isn't what finds them.
+        let c = Collector::spawn(Box::new(Counts(samples.clone(), read_at.clone())), Box::new(Resolver), Box::new(|| {}), Duration::from_secs(3600), 10, without);
+        assert!(wait_for(&c, |_| samples.load(Ordering::SeqCst) >= 1));
+        c.send(Command::RefreshNow);
+        assert!(wait_for(&c, |_| samples.load(Ordering::SeqCst) >= 2));
+        assert_eq!(read_at.load(Ordering::SeqCst), 0);
+        c.send(Command::Demand(Demand::default()));
+        c.send(Command::RefreshNow);
+        assert!(wait_for(&c, |_| read_at.load(Ordering::SeqCst) != 0));
     }
 
     #[test]
