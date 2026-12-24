@@ -49,8 +49,8 @@ export component SettingsPage inherits Rectangle {
                             accessible-role: button;
                             accessible-label: "Windows accent colour";
                             accessible-action-default => { App.accent-system-picked(); }
-                            KeyFocus { radius: 15px; activated => { App.accent-system-picked(); } }
-                            sta := TouchArea { mouse-cursor: pointer; clicked => { App.accent-system-picked(); } }
+                            skf := KeyFocus { radius: 15px; activated => { App.accent-system-picked(); } }
+                            sta := TouchArea { mouse-cursor: pointer; clicked => { skf.focus(); App.accent-system-picked(); } }
                             if sta.has-hover: Tooltip { Text { text: "Windows accent colour"; color: Theme.text; font-size: Theme.small; } }
                         }
                         for s[i] in App.swatches: Rectangle {
@@ -63,8 +63,8 @@ export component SettingsPage inherits Rectangle {
                             accessible-role: button;
                             accessible-label: "Accent colour " + (i + 1);
                             accessible-action-default => { App.accent-picked(i); }
-                            TouchArea { mouse-cursor: pointer; clicked => { App.accent-picked(i); } }
-                            KeyFocus { radius: 15px; activated => { App.accent-picked(i); } }
+                            TouchArea { mouse-cursor: pointer; clicked => { akf.focus(); App.accent-picked(i); } }
+                            akf := KeyFocus { radius: 15px; activated => { App.accent-picked(i); } }
                         }
                     }
                 }
@@ -210,8 +210,8 @@ export component SettingsPage inherits Rectangle {
                             accessible-label: m;
                             accessible-action-default => { App.setting-int("compact-metric", i); }
                             mt := Text { text: m; color: App.compact-metrics[i] ? Theme.accent : Theme.secondary; font-size: Theme.small; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
-                            cta := TouchArea { mouse-cursor: pointer; clicked => { App.setting-int("compact-metric", i); } }
-                            KeyFocus { radius: 15px; activated => { App.setting-int("compact-metric", i); } }
+                            cta := TouchArea { mouse-cursor: pointer; clicked => { ckf.focus(); App.setting-int("compact-metric", i); } }
+                            ckf := KeyFocus { radius: 15px; activated => { App.setting-int("compact-metric", i); } }
                         }
                     }
                 }

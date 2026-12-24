@@ -96,7 +96,7 @@ fn main() {
 
     if !background {
         // The window is on its way: don't queue behind whatever is keeping the PC busy.
-        shell::set_in_view(true);
+        shell::set_in_front(true);
     }
 
     let platform = tm_app::Platform {

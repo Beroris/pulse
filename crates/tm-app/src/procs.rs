@@ -120,18 +120,27 @@ impl Table {
 
     /// The processes behind the selection, each once.
     pub fn selected_procs(&self) -> Vec<&ProcNow> {
-        let mut seen = HashSet::new();
         let mut out = Vec::new();
+        if self.selected.is_empty() {
+            return out;
+        }
+        let mut seen = HashSet::new();
         // Keep table order for a predictable confirmation list.
         let mut ids: Vec<&RowId> = self.selected.iter().collect();
-        // Looked up rather than searched for: Ctrl+A selects every row.
-        let place: HashMap<&RowId, usize> = self.rows.iter().enumerate().map(|(i, r)| (&r.id, i)).collect();
-        let procs: HashMap<ProcKey, &ProcNow> = self.procs.iter().map(|p| (p.key, p)).collect();
+        // This runs on every refresh. A few rows are quickest to search for; Ctrl+A selects them
+        // all, and then they are looked up.
+        let few = ids.len() <= 8;
+        let place: HashMap<&RowId, usize> = if few {
+            ids.iter().filter_map(|&id| Some((id, self.rows.iter().position(|r| r.id == *id)?))).collect()
+        } else {
+            self.rows.iter().enumerate().map(|(i, r)| (&r.id, i)).collect()
+        };
+        let procs: HashMap<ProcKey, &ProcNow> = if few { HashMap::new() } else { self.procs.iter().map(|p| (p.key, p)).collect() };
         ids.sort_by_key(|id| place.get(id).copied().unwrap_or(usize::MAX));
         for id in ids {
             match id {
                 RowId::Proc(k) => {
-                    if let Some(&p) = procs.get(k) {
+                    if let Some(p) = if few { self.proc_by_key(*k) } else { procs.get(k).copied() } {
                         if seen.insert(p.key) {
                             out.push(p);
                         }

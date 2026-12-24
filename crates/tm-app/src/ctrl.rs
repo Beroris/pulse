@@ -198,6 +198,7 @@ pub struct Ctrl {
     services_timer: Timer,
     theme_timer: Timer,
     trim_timer: Timer,
+    front_timer: Timer,
     update_timer: Timer,
 }
 
@@ -313,6 +314,7 @@ pub fn run(p: Platform) -> Result<(), slint::PlatformError> {
         services_timer: Timer::default(),
         theme_timer: Timer::default(),
         trim_timer: Timer::default(),
+        front_timer: Timer::default(),
         update_timer: Timer::default(),
     });
     {
@@ -510,6 +512,7 @@ impl Ctrl {
         let c = self;
         let app = self.app();
         cb!(c, app, on_navigate, |i| c.navigate(Page::from_index(i)));
+        cb!(c, app, on_settle_focus, | | c.main.invoke_settle_focus());
         cb!(c, app, on_toggle_sidebar, | | {
             let v = !c.st.borrow().s.sidebar_compact;
             c.setting_bool("sidebar", v)
@@ -811,10 +814,12 @@ impl Ctrl {
             if let Some(f) = f {
                 f(c);
             }
+            c.main.invoke_settle_focus();
         });
         cb!(c, app, on_dialog_cancelled, | | {
             c.st.borrow_mut().dialog = None;
-            c.app().set_dialog_open(false)
+            c.app().set_dialog_open(false);
+            c.main.invoke_settle_focus()
         });
         cb!(c, app, on_notice_dismissed, | | {
             c.notice_timer.stop();
@@ -850,6 +855,9 @@ impl Ctrl {
                 winit::event::WindowEvent::Resized(size) => {
                     let minimized = size.width == 0 && size.height == 0;
                     let was = c.st.borrow().minimized;
+                    if minimized {
+                        c.shell.set_in_front(false);
+                    }
                     if minimized != was {
                         c.st.borrow_mut().minimized = minimized;
                         // Changing windows inside the event filter isn't safe: do it right after.
@@ -863,6 +871,7 @@ impl Ctrl {
                 winit::event::WindowEvent::ScaleFactorChanged { .. } => {
                     Timer::single_shot(Duration::ZERO, || with(|c| c.apply_scale()));
                 }
+                winit::event::WindowEvent::Focused(focused) => c.shell.set_in_front(*focused),
                 _ => {}
             }
             EventResult::Propagate
@@ -2067,6 +2076,7 @@ impl Ctrl {
             self.services_timer.stop();
         }
         self.render_page();
+        self.main.invoke_settle_focus();
     }
 
     fn refresh_current(self: &Rc<Self>) {
@@ -2266,9 +2276,7 @@ impl Ctrl {
     fn update_demand(&self) {
         let d = {
             let st = self.st.borrow();
-            let in_view = st.main_shown && !st.minimized;
-            self.shell.set_in_view(in_view);
-            compute_demand(&st.s, st.page, in_view, st.compact_shown, matches!(st.device, DevKey::Gpu(_)))
+            compute_demand(&st.s, st.page, st.main_shown && !st.minimized, st.compact_shown, matches!(st.device, DevKey::Gpu(_)))
         };
         let changed = {
             let mut st = self.st.borrow_mut();
@@ -2422,7 +2430,14 @@ impl Ctrl {
 
     fn show_main(self: &Rc<Self>) {
         // Before the window is made and drawn, so opening from the tray is quick on a busy PC too.
-        self.shell.set_in_view(true);
+        self.shell.set_in_front(true);
+        // Windows may keep another program in front, and then says nothing to this window.
+        self.front_timer.start(TimerMode::SingleShot, Duration::from_secs(5), || {
+            with(|c| {
+                let front = c.main.window().with_winit_window(|w| w.has_focus()).unwrap_or(false);
+                c.shell.set_in_front(front);
+            })
+        });
         let first = !self.st.borrow().main_shown;
         let w = self.main.window();
         if w.is_minimized() {
@@ -2486,6 +2501,7 @@ impl Ctrl {
     fn hide_main(&self) {
         self.capture_placement();
         let _ = self.main.hide();
+        self.shell.set_in_front(false);
         self.st.borrow_mut().main_shown = false;
         self.update_demand();
         self.save_soon();

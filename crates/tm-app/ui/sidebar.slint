@@ -45,9 +45,14 @@ component NavItem inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.go(); }
+        // Going to a page puts the focus on that page (see settle-focus in app.slint).
+        clicked => {
+            if root.index < 0 { kf.focus(); }
+            root.go();
+        }
     }
-    KeyFocus { activated => { root.go(); } }
+    // From the keyboard the focus stays in the list, to go on to the next one.
+    kf := KeyFocus { activated => { root.go(); if root.index >= 0 { kf.keep(); } } }
     if ta.has-hover && (App.sidebar-compact || root.tip != ""): Tooltip {
         Text {
             text: root.tip != "" ? root.tip : root.hint != "" ? root.label + "  " + root.hint : root.label;

@@ -36,8 +36,8 @@ component DeviceItem inherits Rectangle {
             Text { text: root.data.value; color: Theme.secondary; font-size: Theme.small; overflow: elide; }
         }
     }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-    KeyFocus { activated => { root.clicked(); } }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { kf.focus(); root.clicked(); } }
+    kf := KeyFocus { activated => { root.clicked(); } }
 }
 
 component GraphBlock inherits VerticalLayout {

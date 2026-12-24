@@ -35,6 +35,8 @@ export component KeyFocus inherits FocusScope {
     callback activated;
     property <bool> keyed;
     focus-on-click: false;
+    // Takes the focus back, ring and all, after what it did moved it.
+    public function keep() { root.focus(); root.keyed = true; }
     focus-gained(r) => { root.keyed = r == FocusReason.tab-navigation; }
     key-pressed(e) => {
         if e.text == Key.Return || e.text == " " { root.activated(); return accept; }
@@ -66,7 +68,10 @@ export component Button inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> tip;
     callback clicked;
+    out property <bool> focused: fs.has-focus;
     public function focus-me() { fs.focus(); }
+    // As if reached with Tab: with the ring.
+    public function focus-by-key() { fs.focus(); root.keyed = true; }
     forward-focus: fs;
     property <bool> keyed;
     height: 32px;

@@ -200,7 +200,9 @@ impl Default for WinResolver {
 impl MetaResolver for WinResolver {
     fn begin(&mut self) {
         unsafe {
-            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+            // Lowest rather than below normal: that one is still above other programs' threads while
+            // the window is in front (shell::set_in_front).
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
         }
     }
 

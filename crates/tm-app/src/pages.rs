@@ -95,7 +95,7 @@ fn disk_kind(d: &DiskInfo) -> String {
 
 // ─── Overview ──────────────────────────────────────────────────────────────
 
-/// The cards before the first sample. The same cards in the same places as with one, so nothing
+/// The cards before the first sample: the ones a PC with a graphics card gets, so there nothing
 /// moves when the numbers arrive, and none of them claims its reading isn't available.
 fn cards_waiting(icons: &IconSet) -> Vec<CardData> {
     [

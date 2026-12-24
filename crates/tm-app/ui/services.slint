@@ -154,6 +154,8 @@ export component ServicesPage inherits Rectangle {
                     detail: App.services-failed ? "" : "No service fits this search and these filters.";
                     action: App.services-failed ? "Try again" : "Show all";
                     act => {
+                        // The button is about to go.
+                        App.settle-focus();
                         if App.services-failed {
                             App.services-refresh();
                         } else {

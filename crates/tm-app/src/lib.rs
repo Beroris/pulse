@@ -43,9 +43,9 @@ pub trait Shell {
     /// Calls `lost` whenever the system has thrown away what the window shows, before the frame
     /// that has to put it back. Safe to call again for a window that is already watched.
     fn watch_contents(&self, _window: &slint::Window, _lost: Box<dyn Fn()>) {}
-    /// The main window came into view, or went out of it (closed or minimized). While it's in view
-    /// the app should stay quick however busy the machine is: that is when people look.
-    fn set_in_view(&self, _in_view: bool) {}
+    /// The main window is opening or came to the front, or left it. While it's in front the app
+    /// should stay quick however busy the machine is. Behind something else it mustn't get in the way.
+    fn set_in_front(&self, _in_front: bool) {}
     /// Hands memory the app isn't using back to the system. Called once each time the last
     /// window closes, never on a timer.
     fn release_memory(&self) {}

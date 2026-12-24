@@ -50,13 +50,13 @@ fn colorref(c: Rgb) -> COLORREF {
     COLORREF(c.0 as u32 | (c.1 as u32) << 8 | (c.2 as u32) << 16)
 }
 
-/// One step above other programs while the window is in view, as Task Manager does with a bigger
-/// step, so it opens and answers when something has taken every processor. Programs Pulse starts
-/// don't inherit this. Out of view it's an ordinary program again.
-pub fn set_in_view(in_view: bool) {
+/// One step above other programs while the window is opening or in front, as Task Manager does with
+/// a bigger step, so it opens and answers when something has taken every processor. Programs Pulse
+/// starts don't inherit this. Behind another program, a game say, it's an ordinary one again.
+pub fn set_in_front(in_front: bool) {
     static NOW: AtomicBool = AtomicBool::new(false);
-    if NOW.swap(in_view, Ordering::Relaxed) != in_view {
-        let class = if in_view { ABOVE_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS };
+    if NOW.swap(in_front, Ordering::Relaxed) != in_front {
+        let class = if in_front { ABOVE_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS };
         let _ = unsafe { SetPriorityClass(GetCurrentProcess(), class) };
     }
 }
@@ -142,8 +142,8 @@ impl Shell for WinShell {
         }
     }
 
-    fn set_in_view(&self, in_view: bool) {
-        set_in_view(in_view);
+    fn set_in_front(&self, in_front: bool) {
+        set_in_front(in_front);
     }
 
     fn release_memory(&self) {

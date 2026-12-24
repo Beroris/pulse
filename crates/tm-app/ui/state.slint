@@ -11,6 +11,8 @@ export global App {
     in property <string> version;
     in property <string> machine;
     callback navigate(int);
+    // Puts the keyboard back on something that is there: the process table, or the window's shortcuts.
+    callback settle-focus();
     callback toggle-sidebar();
     callback open-compact();
     callback restart-elevated();

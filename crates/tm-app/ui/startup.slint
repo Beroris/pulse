@@ -165,6 +165,8 @@ export component StartupPage inherits Rectangle {
                     detail: all ? "Pulse checks the registry, the startup folders and Store apps." : "No startup app fits this search and these filters.";
                     action: all ? "" : "Show all";
                     act => {
+                        // The button is about to go.
+                        App.settle-focus();
                         App.startup-filter = 0;
                         App.startup-location = 0;
                         App.startup-search = "";
