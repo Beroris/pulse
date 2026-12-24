@@ -43,7 +43,8 @@ Everything here is plain data and maths, unit tested without real hardware.
 - Text whose width changes every tick (summaries, counts, button labels) is set to elide or given a minimum width. Otherwise the layout's minimum width would follow the text and Windows would widen the window to fit it.
 - `ctrl.rs` is the controller. It runs on the UI thread, owns the main window, the compact monitor and the tray, and turns each new `Frame` into view data. It also carries out what the user asks for. Slow actions run on short-lived worker threads and post their results back through the event loop.
 - `procs.rs`, `pages.rs` and `lists.rs` turn data into rows and cards. They hold no windows, so they're tested directly.
-- The `Shell` trait (`lib.rs`) covers the few window details only a platform can provide: title bar colours, the accent colour, the animation and high-contrast settings, native menu theming, and handing memory back to the system once no window is open.
+- `repaint.rs` makes the next frame a whole one. Slint's software renderer copies only what changed to the window, so it has to be told when Windows has lost the rest.
+- The `Shell` trait (`lib.rs`) covers the few window details only a platform can provide: title bar colours, the accent colour, the animation and high-contrast settings, native menu theming, the process priority while the main window is in view, noticing that Windows has thrown away what a window shows, and handing memory back to the system once no window is open.
 
 The UI never calls the OS for monitoring data. It only reads the collector's latest frame and histories.
 
@@ -68,7 +69,8 @@ The UI never calls the OS for monitoring data. It only reads the collector's lat
 - `services.rs` talks to the Service Control Manager.
 - `instance.rs` keeps one copy running (development builds use their own names, so one can run beside an installed copy): a named mutex, plus a message-only window that receives `show`, `startup` and `quit` from later launches. It accepts them from unelevated senders too, for a copy running as administrator (restarted that way, or started elevated in place of Task Manager). If a `quit` hasn't closed the app within 5 s, the app ends itself anyway, so an installer never waits on a copy that has stopped responding.
 - `main.rs` ends the process with `TerminateProcess` once the event loop returns and settings are saved. A normal exit tears down thread-locals after Windows has already stopped the worker threads. The collector's handle then waits on threads that are gone and panics, which made every exit a crash.
-- `shell.rs` sets the DWM title bar and border colours, reads the theme and accent, and themes native menus.
+- `shell.rs` sets the DWM title bar and border colours, reads the theme and accent, and themes native menus. It also puts the process one step above normal priority while the main window is in view, and back when it's closed or minimized.
+- `repaint.rs` reads each window's messages before winit does. winit reports a frame the app asked for and one Windows needs as the same event, and only the second has to be drawn whole.
 
 ## Porting to macOS
 

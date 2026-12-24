@@ -1638,15 +1638,18 @@ impl Ctrl {
         std::thread::spawn(move || {
             let r = control.services(full);
             post(move |c| {
-                {
+                let failed = {
                     let mut st = c.st.borrow_mut();
                     st.services.loading = false;
+                    let failed = r.is_err();
                     match r {
                         Ok(list) if full => st.services.set(list),
                         Ok(list) => st.services.merge_states(list),
                         Err(_) => {}
                     }
-                }
+                    failed && st.services.list.is_empty()
+                };
+                c.app().set_services_failed(failed);
                 c.app().set_services_loading(false);
                 c.render_services();
             });
@@ -2263,7 +2266,9 @@ impl Ctrl {
     fn update_demand(&self) {
         let d = {
             let st = self.st.borrow();
-            compute_demand(&st.s, st.page, st.main_shown && !st.minimized, st.compact_shown, matches!(st.device, DevKey::Gpu(_)))
+            let in_view = st.main_shown && !st.minimized;
+            self.shell.set_in_view(in_view);
+            compute_demand(&st.s, st.page, in_view, st.compact_shown, matches!(st.device, DevKey::Gpu(_)))
         };
         let changed = {
             let mut st = self.st.borrow_mut();
@@ -2332,10 +2337,22 @@ impl Ctrl {
         };
         if main {
             self.shell.style_main(self.main.window(), dark, if dark { DARK_BG } else { LIGHT_BG });
+            let weak = self.main.as_weak();
+            self.shell.watch_contents(self.main.window(), Box::new(move || {
+                if let Some(w) = weak.upgrade() {
+                    repaint::whole_next_frame(w.window());
+                }
+            }));
         }
         if compact {
             if let Some(c) = self.compact.borrow().as_ref() {
                 self.shell.style_compact(c.window(), dark);
+                let weak = c.as_weak();
+                self.shell.watch_contents(c.window(), Box::new(move || {
+                    if let Some(w) = weak.upgrade() {
+                        repaint::whole_next_frame(w.window());
+                    }
+                }));
             }
         }
     }
@@ -2343,8 +2360,6 @@ impl Ctrl {
     /// The interface size: Windows' display scaling times the user's choice.
     fn apply_scale(&self) {
         let user = self.st.borrow().s.scale;
-        let windows: Vec<slint::Window> = Vec::new();
-        drop(windows);
         let apply = |w: &slint::Window| {
             if let Some(os) = w.with_winit_window(|ww| ww.scale_factor() as f32) {
                 let want = os * user;
@@ -2406,6 +2421,8 @@ impl Ctrl {
     }
 
     fn show_main(self: &Rc<Self>) {
+        // Before the window is made and drawn, so opening from the tray is quick on a busy PC too.
+        self.shell.set_in_view(true);
         let first = !self.st.borrow().main_shown;
         let w = self.main.window();
         if w.is_minimized() {

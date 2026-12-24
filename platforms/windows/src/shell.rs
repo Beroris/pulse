@@ -1,6 +1,8 @@
 //! Windows' look and feel for tm-app: the system theme and accent, motion and contrast settings,
 //! and the DWM attributes that make the title bar and frame match the app.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tm_app::{Rgb, Shell};
 use windows::Win32::Foundation::{COLORREF, HWND, RECT};
@@ -11,7 +13,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
 use windows::Win32::System::Memory::{SETPROCESSWORKINGSETSIZEEX_FLAGS, SetProcessWorkingSetSizeEx};
-use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::System::Threading::{ABOVE_NORMAL_PRIORITY_CLASS, GetCurrentProcess, NORMAL_PRIORITY_CLASS, SetPriorityClass};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_READ};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -46,6 +48,17 @@ fn set_attr<T>(hwnd: HWND, attr: DWMWINDOWATTRIBUTE, value: &T) {
 
 fn colorref(c: Rgb) -> COLORREF {
     COLORREF(c.0 as u32 | (c.1 as u32) << 8 | (c.2 as u32) << 16)
+}
+
+/// One step above other programs while the window is in view, as Task Manager does with a bigger
+/// step, so it opens and answers when something has taken every processor. Programs Pulse starts
+/// don't inherit this. Out of view it's an ordinary program again.
+pub fn set_in_view(in_view: bool) {
+    static NOW: AtomicBool = AtomicBool::new(false);
+    if NOW.swap(in_view, Ordering::Relaxed) != in_view {
+        let class = if in_view { ABOVE_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS };
+        let _ = unsafe { SetPriorityClass(GetCurrentProcess(), class) };
+    }
 }
 
 impl Shell for WinShell {
@@ -83,14 +96,14 @@ impl Shell for WinShell {
         set_attr(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &BOOL::from(dark));
         // The title bar takes the page colour, so the window reads as one surface (Windows 11).
         set_attr(h, DWMWA_CAPTION_COLOR, &colorref(background));
-        set_attr(h, DWMWA_TEXT_COLOR, &colorref(if dark { (0xe8, 0xe8, 0xea) } else { (0x1a, 0x1a, 0x1c) }));
+        set_attr(h, DWMWA_TEXT_COLOR, &colorref(if dark { (0xe8, 0xe8, 0xe8) } else { (0x1b, 0x1b, 0x1b) }));
     }
 
     fn style_compact(&self, window: &slint::Window, dark: bool) {
         let Some(h) = hwnd(window) else { return };
         set_attr(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &BOOL::from(dark));
         set_attr(h, DWMWA_WINDOW_CORNER_PREFERENCE, &DWMWCP_ROUND);
-        set_attr(h, DWMWA_BORDER_COLOR, &colorref(if dark { (0x2c, 0x2c, 0x31) } else { (0xd8, 0xd8, 0xdc) }));
+        set_attr(h, DWMWA_BORDER_COLOR, &colorref(if dark { (0x2d, 0x2d, 0x2d) } else { (0xd9, 0xd9, 0xd9) }));
         // A tool window: no taskbar button and not in Alt+Tab.
         unsafe {
             let ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
@@ -121,6 +134,16 @@ impl Shell for WinShell {
         // The top strip must be on a monitor, so the window can always be grabbed and moved.
         let r = RECT { left: x + 8, top: y, right: x + (width as i32).max(48) - 8, bottom: y + 32.min(height as i32).max(8) };
         !unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) }.is_invalid()
+    }
+
+    fn watch_contents(&self, window: &slint::Window, lost: Box<dyn Fn()>) {
+        if let Some(h) = hwnd(window) {
+            crate::repaint::watch(h, lost);
+        }
+    }
+
+    fn set_in_view(&self, in_view: bool) {
+        set_in_view(in_view);
     }
 
     fn release_memory(&self) {

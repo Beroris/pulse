@@ -10,6 +10,7 @@ mod ctrl;
 mod lists;
 mod pages;
 mod procs;
+mod repaint;
 mod util;
 
 use std::path::PathBuf;
@@ -39,6 +40,12 @@ pub trait Shell {
     fn set_menu_theme(&self, dark: bool);
     /// Whether a rectangle in physical pixels is on a connected display.
     fn on_screen(&self, x: i32, y: i32, width: u32, height: u32) -> bool;
+    /// Calls `lost` whenever the system has thrown away what the window shows, before the frame
+    /// that has to put it back. Safe to call again for a window that is already watched.
+    fn watch_contents(&self, _window: &slint::Window, _lost: Box<dyn Fn()>) {}
+    /// The main window came into view, or went out of it (closed or minimized). While it's in view
+    /// the app should stay quick however busy the machine is: that is when people look.
+    fn set_in_view(&self, _in_view: bool) {}
     /// Hands memory the app isn't using back to the system. Called once each time the last
     /// window closes, never on a timer.
     fn release_memory(&self) {}
