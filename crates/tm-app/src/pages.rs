@@ -95,7 +95,29 @@ fn disk_kind(d: &DiskInfo) -> String {
 
 // ─── Overview ──────────────────────────────────────────────────────────────
 
+/// The cards before the first sample. The same cards in the same places as with one, so nothing
+/// moves when the numbers arrive, and none of them claims its reading isn't available.
+fn cards_waiting(icons: &IconSet) -> Vec<CardData> {
+    [
+        ("cpu", "CPU", &icons.chip),
+        ("cpu-temp", "CPU temperature", &icons.thermometer),
+        ("mem", "Memory", &icons.memory),
+        ("gpu", "GPU", &icons.gpu),
+        ("gpu-temp", "GPU temperature", &icons.thermometer),
+        ("disk", "Disk", &icons.disk),
+        ("net", "Network", &icons.network),
+        ("uptime", "Up time", &icons.clock),
+        ("procs", "Processes", &icons.processes),
+    ]
+    .into_iter()
+    .map(|(key, title, icon)| CardData { key: key.into(), title: title.into(), sub: "Reading…".into(), icon: icon.clone(), level: -1.0, available: true, ..Default::default() })
+    .collect()
+}
+
 pub fn cards(f: &Frame, info: &SystemInfo, h: &Histories, icons: &IconSet) -> Vec<CardData> {
+    if f.seq == 0 {
+        return cards_waiting(icons);
+    }
     let mut out = Vec::new();
     let empty = GraphData::default();
 

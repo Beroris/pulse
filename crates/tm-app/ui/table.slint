@@ -143,7 +143,7 @@ export component HeaderCell inherits Rectangle {
     // Right-clicked, at this point in the window.
     callback context(length, length);
     height: row-height;
-    background: ta.has-hover && root.sortable ? Theme.hover : transparent;
+    background: !root.sortable ? transparent : ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: column.title;
     VerticalLayout {

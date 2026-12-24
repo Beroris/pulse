@@ -1,7 +1,7 @@
 import { ScrollView } from "table.slint";
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
-import { Icon, Button, Card, Toggle, Segmented, Select, SettingRow, SectionTitle, Divider } from "widgets.slint";
+import { Icon, Button, Card, Toggle, Segmented, Select, SettingRow, SectionTitle, Divider, KeyFocus } from "widgets.slint";
 
 component Group inherits VerticalLayout {
     in property <string> title;
@@ -46,6 +46,10 @@ export component SettingsPage inherits Rectangle {
                             border-color: App.accent-system ? Theme.text : Theme.edge;
                             background: Theme.raised;
                             Text { text: "A"; color: Theme.secondary; font-size: Theme.small; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                            accessible-role: button;
+                            accessible-label: "Windows accent colour";
+                            accessible-action-default => { App.accent-system-picked(); }
+                            KeyFocus { radius: 15px; activated => { App.accent-system-picked(); } }
                             sta := TouchArea { mouse-cursor: pointer; clicked => { App.accent-system-picked(); } }
                             if sta.has-hover: Tooltip { Text { text: "Windows accent colour"; color: Theme.text; font-size: Theme.small; } }
                         }
@@ -60,6 +64,7 @@ export component SettingsPage inherits Rectangle {
                             accessible-label: "Accent colour " + (i + 1);
                             accessible-action-default => { App.accent-picked(i); }
                             TouchArea { mouse-cursor: pointer; clicked => { App.accent-picked(i); } }
+                            KeyFocus { radius: 15px; activated => { App.accent-picked(i); } }
                         }
                     }
                 }
@@ -197,14 +202,16 @@ export component SettingsPage inherits Rectangle {
                             height: 30px;
                             width: parent.chip-w;
                             border-radius: 15px;
-                            background: App.compact-metrics[i] ? Theme.accent-soft : Theme.raised;
+                            background: App.compact-metrics[i] ? (cta.has-hover ? Theme.accent-hover : Theme.accent-soft) : cta.has-hover ? Theme.control-hover : Theme.raised;
                             border-width: App.compact-metrics[i] ? 1px : 0px;
                             border-color: Theme.accent;
                             accessible-role: checkbox;
                             accessible-checked: App.compact-metrics[i];
                             accessible-label: m;
+                            accessible-action-default => { App.setting-int("compact-metric", i); }
                             mt := Text { text: m; color: App.compact-metrics[i] ? Theme.accent : Theme.secondary; font-size: Theme.small; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; }
-                            TouchArea { mouse-cursor: pointer; clicked => { App.setting-int("compact-metric", i); } }
+                            cta := TouchArea { mouse-cursor: pointer; clicked => { App.setting-int("compact-metric", i); } }
+                            KeyFocus { radius: 15px; activated => { App.setting-int("compact-metric", i); } }
                         }
                     }
                 }

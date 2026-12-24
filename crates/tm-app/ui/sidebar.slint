@@ -1,6 +1,6 @@
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
-import { Icon, IconButton, FocusRing } from "widgets.slint";
+import { Icon, IconButton, KeyFocus } from "widgets.slint";
 
 // One line of the sidebar, laid out like Windows' navigation pane: icon, label, a quiet fill on
 // the current page. `index` -1 is an action rather than a page.
@@ -47,6 +47,7 @@ component NavItem inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.go(); }
     }
+    KeyFocus { activated => { root.go(); } }
     if ta.has-hover && (App.sidebar-compact || root.tip != ""): Tooltip {
         Text {
             text: root.tip != "" ? root.tip : root.hint != "" ? root.label + "  " + root.hint : root.label;

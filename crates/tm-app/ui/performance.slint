@@ -2,7 +2,7 @@ import { ScrollView } from "table.slint";
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { DeviceData, PerfGraph, StatData, Segment } from "types.slint";
-import { Icon, Card, Graph, Button, SectionTitle, Divider } from "widgets.slint";
+import { Icon, Card, Graph, Button, SectionTitle, Divider, KeyFocus } from "widgets.slint";
 
 component DeviceItem inherits Rectangle {
     in property <DeviceData> data;
@@ -37,6 +37,7 @@ component DeviceItem inherits Rectangle {
         }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    KeyFocus { activated => { root.clicked(); } }
 }
 
 component GraphBlock inherits VerticalLayout {
@@ -208,16 +209,19 @@ export component PerformancePage inherits Rectangle {
                         property <int> cols: max(2, floor((self.width + 16px) / (150px + 16px)));
                         property <length> cw: (self.width - 16px * (cols - 1)) / cols;
                         height: ceil(App.perf-live.length / cols) * 58px;
-                        for s[i] in App.perf-live: VerticalLayout {
+                        for s[i] in App.perf-live: Rectangle {
                             x: mod(i, parent.cols) * (parent.cw + 16px);
                             y: floor(i / parent.cols) * 58px;
                             width: parent.cw;
                             height: 52px;
-                            alignment: start;
-                            spacing: 0px;
-                            Text { text: s.label; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
-                            Text { text: s.value; color: Theme.text; font-size: 20px; font-weight: 600; overflow: elide; }
-                            if s.tip != "": TouchArea { }
+                            VerticalLayout {
+                                alignment: start;
+                                spacing: 0px;
+                                Text { text: s.label; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
+                                Text { text: s.value; color: Theme.text; font-size: 20px; font-weight: 600; overflow: elide; }
+                            }
+                            lta := TouchArea { }
+                            if s.tip != "" && lta.has-hover: Tooltip { Text { text: s.tip; color: Theme.text; font-size: Theme.small; } }
                         }
                     }
                     // Static details.

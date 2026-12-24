@@ -1,7 +1,7 @@
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { ProcRowData, ColumnData, StatData } from "types.slint";
-import { Icon, IconButton, Button, SearchBox, Segmented, Card, Badge, FocusRing, Divider } from "widgets.slint";
+import { Icon, IconButton, Button, SearchBox, Segmented, Card, Badge, FocusRing, Divider, RowFill, EmptyState } from "widgets.slint";
 import { ListView, ScrollView, HeaderCell } from "table.slint";
 import { Menus, MenuEntry } from "menu.slint";
 
@@ -29,15 +29,7 @@ component ProcRow inherits Rectangle {
     accessible-item-selected: data.selected;
     accessible-expandable: data.expandable;
     accessible-expanded: data.expanded;
-    // Selection and hover as a rounded fill inset from the edges, as in Windows' own lists.
-    Rectangle {
-        x: 4px;
-        y: 1px;
-        width: parent.width - 8px;
-        height: parent.height - 2px;
-        border-radius: Theme.radius-small;
-        background: root.data.selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
-    }
+    RowFill { selected: root.data.selected; hovered: ta.has-hover; pressed: ta.pressed; }
     // Name
     Rectangle {
         x: 0;
@@ -115,7 +107,7 @@ component ProcRow inherits Rectangle {
                 x: 10px;
                 width: parent.width - 20px;
                 text: c.text;
-                color: root.data.dim ? Theme.tertiary : Theme.text;
+                color: root.data.dim || c.tone == 1 ? Theme.tertiary : c.tone == 2 ? Theme.danger : Theme.text;
                 font-size: Theme.body;
                 vertical-alignment: center;
                 horizontal-alignment: i < root.cols.length && root.cols[i].right ? right : left;
@@ -407,13 +399,14 @@ export component ProcessesPage inherits Rectangle {
                             }
                         }
                     }
-                    if App.rows.length == 0: Text {
-                        y: 80px;
-                        width: parent.width;
-                        horizontal-alignment: center;
-                        text: App.search == "" ? "Reading processes…" : "Nothing matches “" + App.search + "”.";
-                        color: Theme.tertiary;
-                        font-size: Theme.body;
+                    if App.rows.length == 0: EmptyState {
+                        y: 44px;
+                        height: parent.height - 44px;
+                        icon: App.search == "" ? Icons.processes : Icons.search;
+                        title: App.search == "" ? "Reading processes…" : "Nothing matches “" + App.search + "”";
+                        detail: App.search == "" ? "" : "Search looks at names, PIDs, publishers, paths, users and services.";
+                        action: App.search == "" ? "" : "Clear search";
+                        act => { search.focus-input(); App.search = ""; App.search-edited(""); }
                     }
                     FocusRing { show: fs.has-focus && root.keyed; border-radius: Theme.radius; }
                 }

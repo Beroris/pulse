@@ -148,6 +148,8 @@ export global App {
     callback service-columns-reset();
     in property <string> services-summary;
     in property <bool> services-loading;
+    // Windows refused the list and there is no earlier one to show.
+    in property <bool> services-failed;
     in-out property <string> services-search;
     in-out property <int> services-filter;
     in property <int> service-selected: -1;

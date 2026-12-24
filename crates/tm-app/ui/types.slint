@@ -42,6 +42,8 @@ export struct CellData {
     text: string,
     // 0..1: how much the value stands out (CPU, memory and so on), tints the cell.
     heat: float,
+    // 0 plain, 1 quiet (nothing going on, or not known), 2 needs attention
+    tone: int,
 }
 
 export struct ProcRowData {
