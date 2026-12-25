@@ -2399,12 +2399,12 @@ impl Ctrl {
 
     /// Windows has changed a window's scale to `os`, and Slint is about to follow without looking at
     /// the size again. A maximized window keeps its size, so Slint would take it for bigger than it
-    /// is, and a frame drawn before `apply_scale` has run would crash. Until then it's at most as big.
+    /// is, and a frame drawn before `apply_scale` has run would crash. Until then its scale is `os`
+    /// alone. A size worked out with the user's choice too would have Slint resize the window to it.
     fn before_scale(&self, window: &slint::Window, os: f32) {
-        let user = self.st.try_borrow().map_or(1.0, |st| st.s.scale);
         let size = window.size();
         if size.width > 0 && size.height > 0 {
-            window.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(os * user.max(1.0)) });
+            window.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(os) });
         }
     }
 
