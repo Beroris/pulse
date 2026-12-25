@@ -92,7 +92,7 @@ The published 1.4.0 and the build after it were measured in turn in the same vir
 
 Only the start on a busy machine changed. The other differences are within the noise: the Performance page moved from 13.1 to 6.7 ms between two rounds of the same 1.4.0 build. Memory was the same in every state, 12-13 MB with a window open and 1.7-1.8 MB in the tray.
 
-1. **Priority while in front.** Pulse runs above normal priority while its window is opening or in front, and at normal priority behind another window, minimized or in the tray. The thread that looks up icons and descriptions runs at the lowest priority, so it stays below other programs' threads even then.
+1. **Priority while in front.** Pulse runs above normal priority while its window is opening or in front, and at normal priority behind another window, minimized or in the tray. The thread that looks up icons and descriptions runs at the lowest priority, so even then it's no higher than other programs' ordinary threads.
 2. **Selections.** A large selection is looked up by a set instead of searched for each row.
 
 Tried and dropped: sorting names by keys prepared beforehand. With 300 processes a sort went from 0.095 to 0.088 ms.

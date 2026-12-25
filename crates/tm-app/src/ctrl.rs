@@ -1661,6 +1661,8 @@ impl Ctrl {
         {
             let mut st = self.st.borrow_mut();
             if st.services.loading {
+                // A quick read doesn't bring a changed startup type: do the full one after it.
+                st.services.full_next |= full;
                 return;
             }
             st.services.loading = true;
@@ -1672,7 +1674,7 @@ impl Ctrl {
         std::thread::spawn(move || {
             let r = control.services(full);
             post(move |c| {
-                let failed = {
+                let (failed, again) = {
                     let mut st = c.st.borrow_mut();
                     st.services.loading = false;
                     let failed = r.is_err();
@@ -1681,11 +1683,14 @@ impl Ctrl {
                         Ok(list) => st.services.merge_states(list),
                         Err(_) => {}
                     }
-                    failed && st.services.list.is_empty()
+                    (failed && st.services.list.is_empty(), std::mem::take(&mut st.services.full_next))
                 };
                 c.app().set_services_failed(failed);
                 c.app().set_services_loading(false);
                 c.render_services();
+                if again {
+                    c.load_services(true);
+                }
             });
         });
     }
@@ -2396,32 +2401,45 @@ impl Ctrl {
         let user = self.st.borrow().s.scale;
         // Slint keeps the size in its own units, so with another scale it takes the window for bigger
         // or smaller than it is, and drawing one it takes for bigger than it is crashes. Say what
-        // size it really is, before anything draws.
-        let apply = |w: &slint::Window| -> Option<(PhysicalSize, f32)> {
-            let want = w.with_winit_window(|ww| ww.scale_factor() as f32)? * user;
-            let was = w.scale_factor();
-            if (was - want).abs() <= 0.001 {
+        // size it really is, before anything draws. Returns that size, or None while it's minimized.
+        let apply = |w: &slint::Window| -> Option<PhysicalSize> {
+            let (os, real) = w.with_winit_window(|ww| (ww.scale_factor() as f32, ww.inner_size()))?;
+            let want = os * user;
+            if (w.scale_factor() - want).abs() > 0.001 {
+                w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: want });
+            }
+            if real.width == 0 || real.height == 0 {
                 return None;
             }
-            let size = w.size();
-            w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: want });
+            // Also at the same scale: Windows may have changed its own, and Slint followed that.
+            let size = PhysicalSize::new(real.width, real.height);
             w.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(want) });
-            Some((size, want))
+            Some(size)
         };
         let main = self.main.window();
-        if let Some((size, want)) = apply(main) {
+        if let Some(size) = apply(main) {
             // The main window keeps its size on screen, unless the page no longer fits.
-            let least = (slint::LogicalSize::new(760.0, 480.0)).to_physical(want);
-            main.with_winit_window(|ww| ww.set_min_inner_size(Some(winit::dpi::PhysicalSize::new(least.width, least.height))));
-            if size.width < least.width || size.height < least.height {
-                main.set_size(PhysicalSize::new(size.width.max(least.width), size.height.max(least.height)));
-            }
+            let mut least = slint::LogicalSize::new(760.0, 480.0).to_physical(main.scale_factor());
+            main.with_winit_window(|ww| {
+                // Never more than the screen has room for, inside the frame and above a taskbar.
+                // Asking for more would also take a maximized window out of that state.
+                if let Some(m) = ww.current_monitor() {
+                    let (outer, bar) = (ww.outer_size(), (48.0 * ww.scale_factor()) as u32);
+                    least.width = least.width.min(m.size().width.saturating_sub(outer.width.saturating_sub(size.width)));
+                    least.height = least.height.min(m.size().height.saturating_sub(outer.height.saturating_sub(size.height) + bar));
+                }
+                ww.set_min_inner_size(Some(winit::dpi::PhysicalSize::new(least.width, least.height)));
+                if !ww.is_maximized() && (size.width < least.width || size.height < least.height) {
+                    let _ = ww.request_inner_size(winit::dpi::PhysicalSize::new(size.width.max(least.width), size.height.max(least.height)));
+                }
+            });
         }
         if let Some(c) = self.compact.borrow().as_ref() {
             // The compact monitor fits what it shows, so it grows with it, and stays on its screen
             // if it was.
-            if let Some((was, _)) = apply(c.window()) {
-                let size = compact_size(c);
+            let was = apply(c.window());
+            let size = compact_size(c);
+            if let Some(was) = was.filter(|was| *was != size) {
                 c.window().set_size(size);
                 let pos = c.window().position();
                 if let Some(Some(m)) = c.window().with_winit_window(|w| w.current_monitor()) {
@@ -2595,6 +2613,8 @@ impl Ctrl {
         }
         self.update_demand();
         if !minimized {
+            // Its screen's scale may have changed meanwhile.
+            self.apply_scale();
             self.check_in_front();
             self.render_page();
         }
@@ -2620,6 +2640,9 @@ impl Ctrl {
         c.window().on_winit_window_event(move |_win, event| {
             let Some(c) = w.upgrade() else { return EventResult::Propagate };
             c.setup_if_pending();
+            if let winit::event::WindowEvent::ScaleFactorChanged { .. } = event {
+                Timer::single_shot(Duration::ZERO, || with(|c| c.apply_scale()));
+            }
             if let winit::event::WindowEvent::Moved(pos) = event {
                 {
                     let mut st = c.st.borrow_mut();
