@@ -33,6 +33,11 @@ export component MainWindow inherits Window {
     changed dark => { Palette.color-scheme = self.dark ? ColorScheme.dark : ColorScheme.light; }
     init => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
 
+    // The widest page, Processes, needs 680px, and the full sidebar takes 220px. Set as the width
+    // changes, not bound to it: the sidebar's width is part of what the window's is worked out from.
+    property <bool> narrow;
+    changed width => { root.narrow = root.width < 900px; }
+
     public function focus-search() {
         if App.page == 1 { processes.focus-search(); }
     }
@@ -78,7 +83,7 @@ export component MainWindow inherits Window {
         }
 
         HorizontalLayout {
-            Sidebar { }
+            Sidebar { narrow: root.narrow; }
             Rectangle {
                 horizontal-stretch: 1;
                 // The page layer, as in Windows 11's own apps: a lighter sheet over the window base

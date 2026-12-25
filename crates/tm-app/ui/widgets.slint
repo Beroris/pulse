@@ -435,9 +435,7 @@ export component Select inherits Rectangle {
                         }
                     }
                     ita := TouchArea {
-                        // Closed first: closing hands the focus back here, and what follows may open a
-                        // dialog that has to keep it.
-                        clicked => { root.selected = i; popup.close(); root.changed(i); }
+                        clicked => { root.selected = i; root.changed(i); }
                     }
                 }
             }

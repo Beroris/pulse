@@ -161,7 +161,7 @@ export global App {
     in property <string> service-status;
     in property <bool> service-running;
     in property <bool> service-can-stop;
-    in property <int> service-start-index: -1;
+    in-out property <int> service-start-index: -1;
     in property <bool> service-start-choosable;
     in property <[StatData]> service-facts;
     in property <string> service-warning;

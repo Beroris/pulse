@@ -339,6 +339,11 @@ fn initial_demand(st: &State, main: bool) -> Demand {
     compute_demand(&st.s, st.page, main, st.s.compact.open, matches!(st.device, DevKey::Gpu(_)))
 }
 
+/// The compact monitor's size on screen at its current scale. Its window only gets there later.
+fn compact_size(c: &CompactWindow) -> PhysicalSize {
+    slint::LogicalSize::new(c.get_fit_width(), c.get_fit_height()).to_physical(c.window().scale_factor())
+}
+
 /// What to sample for what is on screen. `gpu_open`: the Performance page is showing a GPU.
 fn compute_demand(s: &Settings, page: Page, main: bool, compact: bool, gpu_open: bool) -> Demand {
     if !main && !compact && s.background == Background::Pause {
@@ -748,6 +753,8 @@ impl Ctrl {
             if let Some(t) = StartType::CHOOSABLE.get(i.max(0) as usize) {
                 c.service_command(ServiceAction::SetStart(*t));
             }
+            // The list shows what was picked. Until the service has really changed, show what it is.
+            c.render_services();
         });
         cb!(c, app, on_service_go_to_process, | | c.service_go_to_process());
         cb!(c, app, on_services_refresh, | | c.load_services(true));
@@ -2387,17 +2394,51 @@ impl Ctrl {
     /// The interface size: Windows' display scaling times the user's choice.
     fn apply_scale(&self) {
         let user = self.st.borrow().s.scale;
-        let apply = |w: &slint::Window| {
-            if let Some(os) = w.with_winit_window(|ww| ww.scale_factor() as f32) {
-                let want = os * user;
-                if (w.scale_factor() - want).abs() > 0.001 {
-                    w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: want });
+        // Slint keeps the size in its own units, so with another scale it takes the window for bigger
+        // or smaller than it is, and drawing one it takes for bigger than it is crashes. Say what
+        // size it really is, before anything draws.
+        let apply = |w: &slint::Window| -> Option<(PhysicalSize, f32)> {
+            let want = w.with_winit_window(|ww| ww.scale_factor() as f32)? * user;
+            let was = w.scale_factor();
+            if (was - want).abs() <= 0.001 {
+                return None;
+            }
+            let size = w.size();
+            w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: want });
+            w.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(want) });
+            Some((size, want))
+        };
+        let main = self.main.window();
+        if let Some((size, want)) = apply(main) {
+            // The main window keeps its size on screen, unless the page no longer fits.
+            let least = (slint::LogicalSize::new(760.0, 480.0)).to_physical(want);
+            main.with_winit_window(|ww| ww.set_min_inner_size(Some(winit::dpi::PhysicalSize::new(least.width, least.height))));
+            if size.width < least.width || size.height < least.height {
+                main.set_size(PhysicalSize::new(size.width.max(least.width), size.height.max(least.height)));
+            }
+        }
+        if let Some(c) = self.compact.borrow().as_ref() {
+            // The compact monitor fits what it shows, so it grows with it, and stays on its screen
+            // if it was.
+            if let Some((was, _)) = apply(c.window()) {
+                let size = compact_size(c);
+                c.window().set_size(size);
+                let pos = c.window().position();
+                if let Some(Some(m)) = c.window().with_winit_window(|w| w.current_monitor()) {
+                    let fit = |at: i32, was: u32, now: u32, start: i32, len: u32| {
+                        let end = start + len as i32;
+                        if at + was as i32 <= end { at.min(end - now as i32).max(start.min(at)) } else { at }
+                    };
+                    let (mp, ms) = (m.position(), m.size());
+                    let to = PhysicalPosition::new(
+                        fit(pos.x, was.width, size.width, mp.x, ms.width),
+                        fit(pos.y, was.height, size.height, mp.y, ms.height),
+                    );
+                    if to != pos {
+                        c.window().set_position(to);
+                    }
                 }
             }
-        };
-        apply(self.main.window());
-        if let Some(c) = self.compact.borrow().as_ref() {
-            apply(c.window());
         }
     }
 
@@ -2499,7 +2540,7 @@ impl Ctrl {
         let compact = self.compact.borrow();
         let Some(c) = compact.as_ref() else { return };
         let Some(Some(m)) = c.window().with_winit_window(|w| w.current_monitor().or_else(|| w.primary_monitor())) else { return };
-        let size = c.window().size();
+        let size = compact_size(c);
         let margin = (24.0 * c.window().scale_factor()) as i32;
         let x = m.position().x + m.size().width as i32 - size.width as i32 - margin;
         let y = m.position().y + margin;
@@ -2756,7 +2797,16 @@ impl Ctrl {
         app.set_dialog_confirm(confirm.into());
         app.set_dialog_danger(danger);
         app.set_dialog_shield(shield);
-        app.set_dialog_open(true);
+        // Not at once: a drop-down list that led here closes after this, and closing gives the
+        // keyboard back to the page behind.
+        Timer::single_shot(Duration::ZERO, || {
+            with(|c| {
+                let waiting = c.st.borrow().dialog.is_some();
+                if waiting {
+                    c.app().set_dialog_open(true);
+                }
+            })
+        });
     }
 
     /// kind: 0 done, 1 heads-up, 2 problem.

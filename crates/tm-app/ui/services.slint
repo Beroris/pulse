@@ -196,7 +196,7 @@ export component ServicesPage inherits Rectangle {
                             horizontal-stretch: 1;
                             label: "Startup type";
                             options: ["Automatic", "Automatic (delayed)", "Manual", "Disabled"];
-                            selected: max(0, App.service-start-index);
+                            selected <=> App.service-start-index;
                             changed(i) => { App.service-set-start(i); }
                         }
                     }

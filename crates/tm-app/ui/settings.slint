@@ -83,7 +83,7 @@ export component SettingsPage inherits Rectangle {
                 SettingRow {
                     title: "Compact sidebar";
                     description: "Show only icons in the sidebar.";
-                    Toggle { label: "Compact sidebar"; checked: App.sidebar-compact; toggled(v) => { App.setting-bool("sidebar", v); } }
+                    Toggle { label: "Compact sidebar"; checked <=> App.sidebar-compact; toggled(v) => { App.setting-bool("sidebar", v); } }
                 }
             }
 

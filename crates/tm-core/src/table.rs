@@ -9,7 +9,6 @@
 //! This only arranges indexes into the frame's process list; the UI formats the visible rows.
 
 use std::borrow::Cow;
-use std::cell::OnceCell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -248,38 +247,7 @@ fn cmp_text(a: Option<&str>, b: Option<&str>) -> Ordering {
 }
 
 fn cmp_ci(a: &str, b: &str) -> Ordering {
-    if a.is_ascii() && b.is_ascii() {
-        return a.bytes().map(|c| c.to_ascii_lowercase()).cmp(b.bytes().map(|c| c.to_ascii_lowercase()));
-    }
     a.chars().flat_map(char::to_lowercase).cmp(b.chars().flat_map(char::to_lowercase))
-}
-
-/// `s` in lower case, so that comparing two of these gives what [`cmp_ci`] gives.
-fn fold(s: &str) -> Box<str> {
-    if s.is_ascii() { s.to_ascii_lowercase().into() } else { s.chars().flat_map(char::to_lowercase).collect::<String>().into() }
-}
-
-/// The name each process sorts by, made when first needed and kept for the rest of the build.
-/// Most rows tie on the sorted value (an idle process uses 0% of everything), so names settle most
-/// comparisons, and making them again each time was most of the cost of a sort.
-struct Names<'a> {
-    procs: &'a [ProcNow],
-    friendly: bool,
-    folded: Vec<OnceCell<Box<str>>>,
-}
-
-impl<'a> Names<'a> {
-    fn new(procs: &'a [ProcNow], friendly: bool) -> Names<'a> {
-        Names { procs, friendly, folded: vec![OnceCell::new(); procs.len()] }
-    }
-
-    fn cmp(&self, a: usize, b: usize) -> Ordering {
-        self.get(a).cmp(self.get(b))
-    }
-
-    fn get(&self, i: usize) -> &str {
-        self.folded[i].get_or_init(|| fold(&display_name(&self.procs[i], self.friendly)))
-    }
 }
 
 fn status_rank(s: ProcStatus) -> u8 {
@@ -330,12 +298,12 @@ fn cmp_agg(a: &Agg, b: &Agg, col: Column) -> Option<Ordering> {
     })
 }
 
-fn sorted_indexes(names: &Names, idx: &mut [usize], q: &Query) {
+fn sorted_indexes(procs: &[ProcNow], idx: &mut [usize], q: &Query) {
     idx.sort_by(|&a, &b| {
-        let (pa, pb) = (&names.procs[a], &names.procs[b]);
-        let o = if q.sort == Column::Name { names.cmp(a, b) } else { cmp_proc(pa, pb, q.sort, q.friendly) };
+        let (pa, pb) = (&procs[a], &procs[b]);
+        let o = cmp_proc(pa, pb, q.sort, q.friendly);
         let o = if q.desc { o.reverse() } else { o };
-        o.then_with(|| names.cmp(a, b)).then_with(|| pa.key.pid.cmp(&pb.key.pid))
+        o.then_with(|| cmp_ci(&display_name(pa, q.friendly), &display_name(pb, q.friendly))).then_with(|| pa.key.pid.cmp(&pb.key.pid))
     });
 }
 
@@ -401,7 +369,7 @@ pub fn build(procs: &[ProcNow], q: &Query) -> Vec<Row> {
 
 fn build_list(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> {
     let mut idx: Vec<usize> = (0..procs.len()).filter(|&i| !hidden(&procs[i]) && m.is_none_or(|m| m.matches(&procs[i]))).collect();
-    sorted_indexes(&Names::new(procs, q.friendly), &mut idx, q);
+    sorted_indexes(procs, &mut idx, q);
     idx.into_iter()
         .map(|i| Row { id: RowId::Proc(procs[i].key), kind: RowKind::Proc { index: i }, depth: 0, expandable: false, expanded: false, dim: false, agg: None })
         .collect()
@@ -410,7 +378,6 @@ fn build_list(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> {
 fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> {
     // Group by program (lower-case executable name), keeping first-seen order for stability.
     let by_pid = index_by_pid(procs);
-    let names = Names::new(procs, q.friendly);
     let mut order: Vec<Arc<str>> = Vec::new();
     let mut groups: HashMap<Arc<str>, Vec<usize>> = HashMap::new();
     for (i, p) in procs.iter().enumerate() {
@@ -434,7 +401,7 @@ fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> 
     let mut sections: [(Section, Vec<(Arc<str>, Vec<usize>, Agg, usize)>); 3] = [(Section::Apps, vec![]), (Section::Background, vec![]), (Section::Windows, vec![])];
     for key in order {
         let mut members = groups.remove(&key).unwrap_or_default();
-        sorted_indexes(&names, &mut members, q);
+        sorted_indexes(procs, &mut members, q);
         let lead = lead_of(procs, &by_pid, members[0]);
         let section = if procs[lead].has_window || members.iter().any(|&i| procs[i].has_window) {
             Section::Apps
@@ -534,10 +501,9 @@ fn build_tree(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> {
     };
     let is_visible = |i: usize| visible.as_ref().is_none_or(|v| v.contains(&i));
     let searching = m.is_some();
-    let names = Names::new(procs, q.friendly);
-    sorted_indexes(&names, &mut roots, q);
+    sorted_indexes(procs, &mut roots, q);
     for list in children.values_mut() {
-        sorted_indexes(&names, list, q);
+        sorted_indexes(procs, list, q);
     }
     let mut rows = Vec::new();
     let mut seen = HashSet::new();
@@ -616,18 +582,6 @@ pub fn keep_order(rows: Vec<Row>, previous: &[RowId]) -> Vec<Row> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn folded_names_order_like_a_case_blind_comparison() {
-        let names = ["Zebra.exe", "apple.exe", "Apple.exe", "ÉCLAIR", "éclair2", "İstanbul", "straße", "ΟΔΟΣ", "", "a_b", "aZb", "a b", "日本語"];
-        for a in names {
-            for b in names {
-                let whole = a.chars().flat_map(char::to_lowercase).cmp(b.chars().flat_map(char::to_lowercase));
-                assert_eq!(cmp_ci(a, b), whole, "{a:?} {b:?}");
-                assert_eq!(fold(a).cmp(&fold(b)), whole, "{a:?} {b:?}");
-            }
-        }
-    }
 
     #[test]
     fn sorting_by_name_turns_round_and_ties_go_by_pid() {

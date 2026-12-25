@@ -75,6 +75,28 @@ Inside the exe, code is 10.2 MB and read-only data 5.9 MB. What is known about w
 
 ## What was changed after measuring
 
+### Third round (2026-12-24)
+
+The published 1.4.0 and the build after it were measured in turn in the same virtual machine: Windows 11 Pro, 10 logical processors of a Ryzen 5 2600, 5 GB of RAM, and about 335 processes. Compare these figures with each other only, not with the tables above.
+
+| Measurement | 1.4.0 | After |
+|---|---:|---:|
+| Start to a visible window, every processor busy, three rounds | 762, 869, 1065 ms | 481, 573, 625 ms |
+| Start to a visible window, idle, medians of two rounds | 96, 108 ms | 94, 95 ms |
+| Overview, CPU per second | 7.2 ms | 7.6 ms |
+| Processes, CPU per second | 14.2 ms | 14.1 ms |
+| Minimized, CPU per second | 3.0 ms | 3.3 ms |
+| In the tray, CPU per second | 3.4 ms | 3.3 ms |
+| In the tray, paused, CPU per second | 0.05 ms | 0.06 ms |
+| Changing the sort order, UI thread per click | 13.6 ms | 14.6 ms |
+
+Only the start on a busy machine changed. The other differences are within the noise: the Performance page moved from 13.1 to 6.7 ms between two rounds of the same 1.4.0 build. Memory was the same in every state, 12-13 MB with a window open and 1.7-1.8 MB in the tray.
+
+1. **Priority while in front.** Pulse runs above normal priority while its window is opening or in front, and at normal priority behind another window, minimized or in the tray. The thread that looks up icons and descriptions runs at the lowest priority, so it stays below other programs' threads even then.
+2. **Selections.** A large selection is looked up by a set instead of searched for each row.
+
+Tried and dropped: sorting names by keys prepared beforehand. With 300 processes a sort went from 0.095 to 0.088 ms.
+
 ### Second round (2026-11-13)
 
 The build from before these changes and the build after them were measured on the same day, alternating, twice each. CPU is total ms per second; memory is Task Manager's Memory column, with private bytes after the slash.
