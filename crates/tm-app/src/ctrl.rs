@@ -855,7 +855,7 @@ impl Ctrl {
             }
         });
         let w = Rc::downgrade(self);
-        self.main.window().on_winit_window_event(move |_window, event| {
+        self.main.window().on_winit_window_event(move |window, event| {
             let Some(c) = w.upgrade() else { return EventResult::Propagate };
             c.setup_if_pending();
             match event {
@@ -875,7 +875,8 @@ impl Ctrl {
                 winit::event::WindowEvent::Moved(_) => {
                     Timer::single_shot(Duration::ZERO, || with(|c| c.note_normal_placement()));
                 }
-                winit::event::WindowEvent::ScaleFactorChanged { .. } => {
+                winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                    c.before_scale(window, *scale_factor as f32);
                     Timer::single_shot(Duration::ZERO, || with(|c| c.apply_scale()));
                 }
                 // Hiding to the tray from minimized shows the window for a moment.
@@ -2396,6 +2397,17 @@ impl Ctrl {
         }
     }
 
+    /// Windows has changed a window's scale to `os`, and Slint is about to follow without looking at
+    /// the size again. A maximized window keeps its size, so Slint would take it for bigger than it
+    /// is, and a frame drawn before `apply_scale` has run would crash. Until then it's at most as big.
+    fn before_scale(&self, window: &slint::Window, os: f32) {
+        let user = self.st.try_borrow().map_or(1.0, |st| st.s.scale);
+        let size = window.size();
+        if size.width > 0 && size.height > 0 {
+            window.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(os * user.max(1.0)) });
+        }
+    }
+
     /// The interface size: Windows' display scaling times the user's choice.
     fn apply_scale(&self) {
         let user = self.st.borrow().s.scale;
@@ -2409,6 +2421,8 @@ impl Ctrl {
                 w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: want });
             }
             if real.width == 0 || real.height == 0 {
+                // What Slint would draw into, should anything ask it to.
+                w.dispatch_event(slint::platform::WindowEvent::Resized { size: w.size().to_logical(want) });
                 return None;
             }
             // Also at the same scale: Windows may have changed its own, and Slint followed that.
@@ -2637,10 +2651,11 @@ impl Ctrl {
             }
         });
         let w = Rc::downgrade(self);
-        c.window().on_winit_window_event(move |_win, event| {
+        c.window().on_winit_window_event(move |window, event| {
             let Some(c) = w.upgrade() else { return EventResult::Propagate };
             c.setup_if_pending();
-            if let winit::event::WindowEvent::ScaleFactorChanged { .. } = event {
+            if let winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
+                c.before_scale(window, *scale_factor as f32);
                 Timer::single_shot(Duration::ZERO, || with(|c| c.apply_scale()));
             }
             if let winit::event::WindowEvent::Moved(pos) = event {
