@@ -168,8 +168,9 @@ impl Snapshot {
                 break;
             }
             // SAFETY: the kernel wrote a chain of entries into the buffer; offsets are checked
-            // against its length before each read.
-            let e = unsafe { &*(base.add(off) as *const ProcessEntry) };
+            // against its length before each read. In the full list an entry can start at any even
+            // address, so each is copied out rather than pointed at.
+            let e = unsafe { (base.add(off) as *const ProcessEntry).read_unaligned() };
             let pid = e.unique_process_id as u32;
             let name = if pid == 0 {
                 self.names.get("System Idle Process")
@@ -187,7 +188,7 @@ impl Snapshot {
             let mut suspended = n > 0 && pid > 4;
             if threads_at + n * thread_size <= end {
                 for t in 0..n {
-                    let th = unsafe { &*(base.add(threads_at + t * thread_size) as *const ThreadEntry) };
+                    let th = unsafe { (base.add(threads_at + t * thread_size) as *const ThreadEntry).read_unaligned() };
                     if th.thread_state != THREAD_STATE_WAITING || th.wait_reason != WAIT_REASON_SUSPENDED {
                         suspended = false;
                         break;
@@ -202,7 +203,7 @@ impl Snapshot {
             if full {
                 let ext_at = threads_at + n * thread_size;
                 if ext_at + std::mem::size_of::<ProcessExtension>() <= end {
-                    let x = unsafe { &*(base.add(ext_at) as *const ProcessExtension) };
+                    let x = unsafe { (base.add(ext_at) as *const ProcessExtension).read_unaligned() };
                     read = x.bytes_read;
                     write = x.bytes_written;
                     if x.user_sid_offset != 0 && off + (x.user_sid_offset as usize) < end {
