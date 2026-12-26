@@ -86,9 +86,9 @@ export component MainWindow inherits Window {
             Sidebar { narrow: root.narrow; }
             Rectangle {
                 horizontal-stretch: 1;
-                // The page layer, as in Windows 11's own apps: a lighter sheet over the window base
-                // with a rounded corner by the sidebar. Its right and bottom edges run off the window.
+                // The panel, for the pages that don't bring a page bar and a panel of their own.
                 Rectangle {
+                    visible: App.page != 1 && App.page != 2;
                     x: 0;
                     y: 0;
                     width: parent.width + 2px;
@@ -115,7 +115,7 @@ export component MainWindow inherits Window {
         width: min(root.width - 80px, nl.preferred-width);
         height: nl.preferred-height;
         border-radius: Theme.radius;
-        background: Theme.dark ? #1f1f1f : #ffffff;
+        background: Theme.flyout;
         border-width: 1px;
         border-color: Theme.edge;
         drop-shadow-blur: 18px;
@@ -195,7 +195,7 @@ export component MainWindow inherits Window {
                 width: min(root.width - 60px, 460px);
                 height: dl.preferred-height;
                 clip: true;
-                background: Theme.dark ? #1c1c1c : #ffffff;
+                background: Theme.flyout;
                 drop-shadow-blur: 30px;
                 drop-shadow-color: #00000070;
                 border-width: 1px;

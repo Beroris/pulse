@@ -96,7 +96,7 @@ impl Shell for WinShell {
         set_attr(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &BOOL::from(dark));
         // The title bar takes the page colour, so the window reads as one surface (Windows 11).
         set_attr(h, DWMWA_CAPTION_COLOR, &colorref(background));
-        set_attr(h, DWMWA_TEXT_COLOR, &colorref(if dark { (0xe8, 0xe8, 0xe8) } else { (0x1b, 0x1b, 0x1b) }));
+        set_attr(h, DWMWA_TEXT_COLOR, &colorref(if dark { (0xec, 0xec, 0xec) } else { (0x1a, 0x1a, 0x1a) }));
     }
 
     fn style_compact(&self, window: &slint::Window, dark: bool) {

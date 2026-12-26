@@ -130,7 +130,7 @@ component MenuRow inherits Rectangle {
                 d: Icons.check;
                 size: 16px;
                 weight: 1.9px;
-                color: Theme.accent;
+                color: Theme.text;
             }
             Icon {
                 visible: root.entry.check == 0 && root.entry.icon != "";
@@ -205,7 +205,7 @@ component MenuPanel inherits Rectangle {
         height: root.height;
         opacity: 0;
         border-radius: Theme.radius;
-        background: Theme.dark ? #1f1f1f : #f9f9f9;
+        background: Theme.flyout;
         border-width: 1px;
         border-color: Theme.edge;
         drop-shadow-blur: 24px;

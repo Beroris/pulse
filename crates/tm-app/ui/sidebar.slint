@@ -2,8 +2,8 @@ import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { Icon, IconButton, KeyFocus } from "widgets.slint";
 
-// One line of the sidebar, laid out like Windows' navigation pane: icon, label, a quiet fill on
-// the current page. `index` -1 is an action rather than a page.
+// One line of the sidebar: icon, label, and a quiet grey fill on the current page. The accent mark
+// beside it is the sidebar's, so that it can move from one line to the next. `index` -1 is an action rather than a page.
 component NavItem inherits Rectangle {
     in property <string> icon;
     in property <string> label;
@@ -14,32 +14,32 @@ component NavItem inherits Rectangle {
     in property <bool> slim;
     callback activated;
     property <bool> active: index >= 0 && App.page == index;
-    height: 36px;
+    height: 34px;
     border-radius: Theme.radius-small;
-    background: active ? (ta.pressed ? Theme.hover : Theme.selection) : ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
+    background: active ? Theme.selection : ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
     accessible-label: label;
     accessible-item-selected: active;
     accessible-action-default => { root.go(); }
-    animate background { duration: Theme.quick; }
+    animate background { duration: Theme.quick; easing: ease-out; }
     function go() {
         if root.index >= 0 { App.navigate(root.index); } else { root.activated(); }
     }
     HorizontalLayout {
         padding-left: root.slim ? (root.width - 16px) / 2 : 12px;
-        spacing: 14px;
+        spacing: 12px;
         Icon {
             d: root.icon;
             size: 16px;
-            weight: root.active ? 1.9px : 1.6px;
-            color: root.active ? Theme.accent : root.ink;
+            weight: 1.6px;
+            color: root.active || (ta.has-hover && root.index >= 0) ? Theme.text : root.ink;
             y: (parent.height - self.height) / 2;
         }
         if !root.slim: Text {
             text: root.label;
-            color: root.active ? Theme.text : root.ink;
+            color: root.active || (ta.has-hover && root.index >= 0) ? Theme.text : root.ink;
             font-size: Theme.body;
-            font-weight: root.active ? 600 : 400;
+            font-weight: root.active ? 500 : 400;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -70,9 +70,9 @@ export component Sidebar inherits Rectangle {
     animate width { duration: Theme.calm; easing: ease-out; }
     VerticalLayout {
         padding: 8px;
-        // No mark or name here: the title bar already shows both, so the list starts right
-        // under it, level with the top of the page.
-        padding-top: 4px;
+        // No mark or name here: the title bar already shows both. The first line is level with the
+        // page's name in the page bar.
+        padding-top: 9px;
         spacing: 2px;
         NavItem { slim: root.slim; icon: Icons.overview; label: "Overview"; index: 0; hint: "Ctrl+1"; }
         NavItem { slim: root.slim; icon: Icons.processes; label: "Processes"; index: 1; hint: "Ctrl+2"; }
@@ -112,14 +112,14 @@ export component Sidebar inherits Rectangle {
         }
         // The collapse button sits at the end of the Settings line rather than on a line of its
         // own; the narrow sidebar has no room beside the icon, so there it goes underneath.
-        Rectangle {
-            height: 36px;
+        settings-line := Rectangle {
+            height: 34px;
             NavItem { slim: root.slim; icon: Icons.settings; label: "Settings"; index: 5; hint: "Ctrl+,"; }
             // Not until the sidebar has opened most of the way: while it is still narrow the
             // button would pass under the pointer that just pressed Expand.
             if !root.slim && root.width > 190px: IconButton {
                 x: parent.width - self.width - 2px;
-                y: 2px;
+                y: 1px;
                 icon: Icons.sidebar;
                 tip: "Collapse sidebar  Ctrl+B";
                 clicked => { App.toggle-sidebar(); App.settle-focus(); }
@@ -133,5 +133,18 @@ export component Sidebar inherits Rectangle {
                 clicked => { App.toggle-sidebar(); App.settle-focus(); }
             }
         }
+    }
+    // Slides to the page picked. Settings is at the foot: its line's place comes from the layout, and
+    // only the way there is animated, so the mark keeps up while the window is resized.
+    Rectangle {
+        property <float> foot: App.page == 5 ? 1 : 0;
+        property <length> line: 9px + min(App.page, 4) * 36px;
+        animate foot, line { duration: Theme.calm; easing: ease-out; }
+        x: 8px;
+        y: line + (settings-line.y - line) * foot + 10px;
+        width: 3px;
+        height: 14px;
+        border-radius: 1.5px;
+        background: Theme.accent;
     }
 }

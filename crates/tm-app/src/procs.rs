@@ -324,7 +324,7 @@ impl Table {
             RowKind::Section { section, groups } => {
                 d.kind = 0;
                 d.name = section.label().into();
-                d.count = format!("({groups})").into();
+                d.count = groups.to_string().into();
                 d.selected = false;
                 s.columns.iter().map(|_| CellData::default()).collect()
             }
@@ -334,7 +334,7 @@ impl Table {
                 let agg = r.agg.unwrap_or_else(|| Agg::of(members.iter().map(|&i| &self.procs[i])));
                 d.kind = 1;
                 d.name = table::group_name(first, s.friendly_names).as_ref().into();
-                d.count = format!("({})", members.len()).into();
+                d.count = members.len().to_string().into();
                 if let Some(img) = std::iter::once(lead).chain(members).find_map(|&i| self.procs[i].meta.as_ref().and_then(|m| m.icon)).and_then(|id| cx.icons.get(&id)) {
                     d.icon = img.clone();
                     d.has_icon = true;
