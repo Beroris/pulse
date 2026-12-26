@@ -180,7 +180,8 @@ impl Snapshot {
                 let units = unsafe { std::slice::from_raw_parts(e.image_name.buffer, e.image_name.length as usize / 2) };
                 self.name_buf.clear();
                 self.name_buf.extend(char::decode_utf16(units.iter().copied()).map(|c| c.unwrap_or('\u{FFFD}')));
-                self.names.get(&self.name_buf)
+                // The full list has the whole path, \Device\HarddiskVolume3\Windows\explorer.exe.
+                self.names.get(self.name_buf.rsplit('\\').next().unwrap_or(&self.name_buf))
             };
 
             let threads_at = off + std::mem::size_of::<ProcessEntry>();
@@ -442,6 +443,9 @@ mod tests {
         assert!(me.cpu_time > 0, "{me:?}");
         assert!(list.iter().any(|p| p.pid == 4 && &*p.name == "System"));
         assert!(list.iter().any(|p| p.pid == 0));
+        // Run as administrator, this reads the full list, which has paths for names.
+        assert!(list.iter().any(|p| &*p.name == "svchost.exe"));
+        assert!(list.iter().all(|p| !p.name.contains('\\')));
         let scm = Scm::open().expect("scm");
         let services = enum_service_owners(&scm);
         assert!(services.len() > 10, "{}", services.len());
