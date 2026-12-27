@@ -191,9 +191,17 @@ export component PerformancePage inherits Rectangle {
                                     if sta.has-hover: Tooltip { Text { text: s.label + ": " + s.value + "\n" + s.tip; color: Theme.text; font-size: Theme.small; } }
                                 }
                             }
-                            HorizontalLayout {
-                                spacing: 16px;
-                                for s in App.perf-segments: HorizontalLayout {
+                            // What each part is: in one row, or in two when the figures wouldn't fit.
+                            Rectangle {
+                                property <int> cols: self.width < 500px ? 2 : 4;
+                                property <length> cw: min(150px, self.width / cols);
+                                height: ceil(App.perf-segments.length / cols) * 20px;
+                                for s[i] in App.perf-segments: HorizontalLayout {
+                                    x: mod(i, parent.cols) * parent.cw;
+                                    y: floor(i / parent.cols) * 20px;
+                                    width: parent.cw;
+                                    height: 20px;
+                                    padding-right: 8px;
                                     spacing: 6px;
                                     Rectangle {
                                         width: 10px;
@@ -202,14 +210,13 @@ export component PerformancePage inherits Rectangle {
                                         border-radius: 3px;
                                         background: s.tone == 0 ? Theme.accent : s.tone == 1 ? Theme.accent.with-alpha(0.55) : s.tone == 2 ? Theme.accent.with-alpha(0.25) : Theme.divider;
                                     }
-                                    Text { text: s.label + " " + s.value; color: Theme.secondary; font-size: Theme.tiny; overflow: elide; }
+                                    Text { text: s.label + " " + s.value; color: Theme.secondary; font-size: Theme.tiny; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                 }
-                                Rectangle { horizontal-stretch: 1; }
                             }
                         }
                         // Live figures, flowing in as many columns as fit.
                         Rectangle {
-                            property <int> cols: max(2, floor((self.width + 16px) / (150px + 16px)));
+                            property <int> cols: max(2, floor((self.width + 16px) / (176px + 16px)));
                             property <length> cw: (self.width - 16px * (cols - 1)) / cols;
                             height: ceil(App.perf-live.length / cols) * 58px;
                             for s[i] in App.perf-live: Rectangle {
@@ -244,10 +251,20 @@ export component PerformancePage inherits Rectangle {
                                 Text { text: s.value; color: Theme.text; font-size: Theme.small; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
                             }
                         }
-                        if App.perf-note != "": HorizontalLayout {
-                            spacing: 8px;
-                            Icon { d: Icons.info; size: 14px; color: Theme.tertiary; y: 1px; }
-                            Text { text: App.perf-note; color: Theme.tertiary; font-size: Theme.small; wrap: word-wrap; horizontal-stretch: 1; }
+                        // Placed by hand: the text's own width gives its height, so no line is cut off.
+                        if App.perf-note != "": Rectangle {
+                            height: noted.preferred-height;
+                            Icon { x: 0; y: 1px; d: Icons.info; size: 14px; color: Theme.tertiary; }
+                            noted := Text {
+                                x: 22px;
+                                y: 0;
+                                width: detail.width - 48px - 22px;
+                                height: self.preferred-height;
+                                text: App.perf-note;
+                                color: Theme.tertiary;
+                                font-size: Theme.small;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                 }

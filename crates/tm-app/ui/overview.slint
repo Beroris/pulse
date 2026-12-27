@@ -116,13 +116,20 @@ export component OverviewPage inherits Rectangle {
                         Group {
                             title: "Insights";
                             note: App.insights.length == 0 ? "" : App.insights.length + (App.insights.length == 1 ? " item" : " items");
-                            if App.insights.length == 0: HorizontalLayout {
-                                padding: 14px;
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                spacing: 12px;
-                                Icon { d: Icons.check; color: Theme.good; size: 16px; y: (parent.height - self.height) / 2; }
-                                Text { text: App.overview-note; color: Theme.secondary; font-size: Theme.body; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                            // Placed by hand: the text's own width gives its height, so a second line isn't cut off.
+                            if App.insights.length == 0: Rectangle {
+                                height: calm.preferred-height + 28px;
+                                Icon { x: 16px; d: Icons.check; color: Theme.good; size: 16px; y: (parent.height - self.height) / 2; }
+                                calm := Text {
+                                    x: 44px;
+                                    y: 14px;
+                                    width: root.width - 2 * root.edge - 60px;
+                                    height: self.preferred-height;
+                                    text: App.overview-note;
+                                    color: Theme.secondary;
+                                    font-size: Theme.body;
+                                    wrap: word-wrap;
+                                }
                             }
                             for n[i] in App.insights: VerticalLayout {
                                 if i > 0: Divider { }

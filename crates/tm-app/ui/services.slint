@@ -225,7 +225,11 @@ export component ServicesPage inherits Rectangle {
                                 padding: 10px;
                                 spacing: 8px;
                                 Icon { d: Icons.warning; size: 15px; color: Theme.warning; }
-                                Text { text: App.service-warning; color: Theme.text; font-size: Theme.small; wrap: word-wrap; horizontal-stretch: 1; }
+                                // In a column of its own, so every line of a long message shows.
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text { text: App.service-warning; color: Theme.text; font-size: Theme.small; wrap: word-wrap; }
+                                }
                             }
                         }
                         Divider { }
