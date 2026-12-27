@@ -154,6 +154,8 @@ impl Pawn {
         let (Some(open), Some(load), Some(exec), Some(close)) = procs else {
             return Err(free(SensorAccess::NoDriver));
         };
+        // Their types are given here, beside their names.
+        #[allow(clippy::missing_transmute_annotations)]
         let (open, load, exec, close): (OpenFn, LoadFn, ExecFn, CloseFn) = unsafe {
             (std::mem::transmute(open), std::mem::transmute(load), std::mem::transmute(exec), std::mem::transmute(close))
         };
