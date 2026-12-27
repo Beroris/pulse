@@ -198,6 +198,7 @@ pub struct Ctrl {
     services_timer: Timer,
     theme_timer: Timer,
     trim_timer: Timer,
+    front_timer: Timer,
     update_timer: Timer,
 }
 
@@ -313,6 +314,7 @@ pub fn run(p: Platform) -> Result<(), slint::PlatformError> {
         services_timer: Timer::default(),
         theme_timer: Timer::default(),
         trim_timer: Timer::default(),
+        front_timer: Timer::default(),
         update_timer: Timer::default(),
     });
     {
@@ -335,6 +337,11 @@ pub fn run(p: Platform) -> Result<(), slint::PlatformError> {
 
 fn initial_demand(st: &State, main: bool) -> Demand {
     compute_demand(&st.s, st.page, main, st.s.compact.open, matches!(st.device, DevKey::Gpu(_)))
+}
+
+/// The compact monitor's size on screen at its current scale. Its window only gets there later.
+fn compact_size(c: &CompactWindow) -> PhysicalSize {
+    slint::LogicalSize::new(c.get_fit_width(), c.get_fit_height()).to_physical(c.window().scale_factor())
 }
 
 /// What to sample for what is on screen. `gpu_open`: the Performance page is showing a GPU.
@@ -510,6 +517,7 @@ impl Ctrl {
         let c = self;
         let app = self.app();
         cb!(c, app, on_navigate, |i| c.navigate(Page::from_index(i)));
+        cb!(c, app, on_settle_focus, | | c.main.invoke_settle_focus());
         cb!(c, app, on_toggle_sidebar, | | {
             let v = !c.st.borrow().s.sidebar_compact;
             c.setting_bool("sidebar", v)
@@ -745,6 +753,8 @@ impl Ctrl {
             if let Some(t) = StartType::CHOOSABLE.get(i.max(0) as usize) {
                 c.service_command(ServiceAction::SetStart(*t));
             }
+            // The list shows what was picked. Until the service has really changed, show what it is.
+            c.render_services();
         });
         cb!(c, app, on_service_go_to_process, | | c.service_go_to_process());
         cb!(c, app, on_services_refresh, | | c.load_services(true));
@@ -811,10 +821,12 @@ impl Ctrl {
             if let Some(f) = f {
                 f(c);
             }
+            c.main.invoke_settle_focus();
         });
         cb!(c, app, on_dialog_cancelled, | | {
             c.st.borrow_mut().dialog = None;
-            c.app().set_dialog_open(false)
+            c.app().set_dialog_open(false);
+            c.main.invoke_settle_focus()
         });
         cb!(c, app, on_notice_dismissed, | | {
             c.notice_timer.stop();
@@ -843,13 +855,16 @@ impl Ctrl {
             }
         });
         let w = Rc::downgrade(self);
-        self.main.window().on_winit_window_event(move |_window, event| {
+        self.main.window().on_winit_window_event(move |window, event| {
             let Some(c) = w.upgrade() else { return EventResult::Propagate };
             c.setup_if_pending();
             match event {
                 winit::event::WindowEvent::Resized(size) => {
                     let minimized = size.width == 0 && size.height == 0;
                     let was = c.st.borrow().minimized;
+                    if minimized {
+                        c.shell.set_in_front(false);
+                    }
                     if minimized != was {
                         c.st.borrow_mut().minimized = minimized;
                         // Changing windows inside the event filter isn't safe: do it right after.
@@ -860,8 +875,26 @@ impl Ctrl {
                 winit::event::WindowEvent::Moved(_) => {
                     Timer::single_shot(Duration::ZERO, || with(|c| c.note_normal_placement()));
                 }
-                winit::event::WindowEvent::ScaleFactorChanged { .. } => {
+                winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                    c.before_scale(window, *scale_factor as f32);
                     Timer::single_shot(Duration::ZERO, || with(|c| c.apply_scale()));
+                }
+                // Hiding to the tray from minimized shows the window for a moment.
+                winit::event::WindowEvent::Focused(focused) => c.shell.set_in_front(*focused && c.st.try_borrow().is_ok_and(|st| st.main_shown)),
+                winit::event::WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() && !event.repeat => {
+                    use winit::keyboard::{Key, NamedKey};
+                    // The keys shortcuts and the table start with. Ctrl arrives before the letter, so
+                    // finding the focus again here is in time for Ctrl+2.
+                    if let Key::Named(k @ (NamedKey::Control | NamedKey::ArrowUp | NamedKey::ArrowDown | NamedKey::Delete | NamedKey::F5)) = event.logical_key {
+                        c.main.set_heard(false);
+                        Timer::single_shot(Duration::ZERO, move || {
+                            with(|c| {
+                                if c.main.invoke_recover_focus() && k == NamedKey::F5 {
+                                    c.refresh_current();
+                                }
+                            })
+                        });
+                    }
                 }
                 _ => {}
             }
@@ -1629,26 +1662,36 @@ impl Ctrl {
         {
             let mut st = self.st.borrow_mut();
             if st.services.loading {
+                // A quick read doesn't bring a changed startup type: do the full one after it.
+                st.services.full_next |= full;
                 return;
             }
             st.services.loading = true;
         }
-        self.app().set_services_loading(true);
+        // Only the first time: the page reads them again every few seconds.
+        let first = self.st.borrow().services.list.is_empty();
+        self.app().set_services_loading(first);
         let control = self.control.clone();
         std::thread::spawn(move || {
             let r = control.services(full);
             post(move |c| {
-                {
+                let (failed, again) = {
                     let mut st = c.st.borrow_mut();
                     st.services.loading = false;
+                    let failed = r.is_err();
                     match r {
                         Ok(list) if full => st.services.set(list),
                         Ok(list) => st.services.merge_states(list),
                         Err(_) => {}
                     }
-                }
+                    (failed && st.services.list.is_empty(), std::mem::take(&mut st.services.full_next))
+                };
+                c.app().set_services_failed(failed);
                 c.app().set_services_loading(false);
                 c.render_services();
+                if again {
+                    c.load_services(true);
+                }
             });
         });
     }
@@ -2025,6 +2068,7 @@ impl Ctrl {
             let mut st = self.st.borrow_mut();
             std::mem::replace(&mut st.page, page)
         };
+        self.main.invoke_close_menu();
         self.app().set_page(page.index());
         self.update_demand();
         if page == Page::Processes && prev != Page::Processes {
@@ -2064,6 +2108,7 @@ impl Ctrl {
             self.services_timer.stop();
         }
         self.render_page();
+        self.main.invoke_settle_focus();
     }
 
     fn refresh_current(self: &Rc<Self>) {
@@ -2332,30 +2377,100 @@ impl Ctrl {
         };
         if main {
             self.shell.style_main(self.main.window(), dark, if dark { DARK_BG } else { LIGHT_BG });
+            let weak = self.main.as_weak();
+            self.shell.watch_contents(self.main.window(), Box::new(move || {
+                if let Some(w) = weak.upgrade() {
+                    repaint::whole_next_frame(w.window());
+                }
+            }));
         }
         if compact {
             if let Some(c) = self.compact.borrow().as_ref() {
                 self.shell.style_compact(c.window(), dark);
+                let weak = c.as_weak();
+                self.shell.watch_contents(c.window(), Box::new(move || {
+                    if let Some(w) = weak.upgrade() {
+                        repaint::whole_next_frame(w.window());
+                    }
+                }));
             }
+        }
+    }
+
+    /// Windows has changed a window's scale to `os`, and Slint is about to follow without looking at
+    /// the size again. A maximized window keeps its size, so Slint would take it for bigger than it
+    /// is, and a frame drawn before `apply_scale` has run would crash. Until then its scale is `os`
+    /// alone. A size worked out with the user's choice too would have Slint resize the window to it.
+    fn before_scale(&self, window: &slint::Window, os: f32) {
+        let size = window.size();
+        if size.width > 0 && size.height > 0 {
+            window.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(os) });
         }
     }
 
     /// The interface size: Windows' display scaling times the user's choice.
     fn apply_scale(&self) {
         let user = self.st.borrow().s.scale;
-        let windows: Vec<slint::Window> = Vec::new();
-        drop(windows);
-        let apply = |w: &slint::Window| {
-            if let Some(os) = w.with_winit_window(|ww| ww.scale_factor() as f32) {
-                let want = os * user;
-                if (w.scale_factor() - want).abs() > 0.001 {
-                    w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: want });
+        // Slint keeps the size in its own units, so with another scale it takes the window for bigger
+        // or smaller than it is, and drawing one it takes for bigger than it is crashes. Say what
+        // size it really is, before anything draws. Returns that size, or None while it's minimized.
+        let apply = |w: &slint::Window| -> Option<PhysicalSize> {
+            let (os, real) = w.with_winit_window(|ww| (ww.scale_factor() as f32, ww.inner_size()))?;
+            let want = os * user;
+            if (w.scale_factor() - want).abs() > 0.001 {
+                w.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: want });
+            }
+            if real.width == 0 || real.height == 0 {
+                // What Slint would draw into, should anything ask it to.
+                w.dispatch_event(slint::platform::WindowEvent::Resized { size: w.size().to_logical(want) });
+                return None;
+            }
+            // Also at the same scale: Windows may have changed its own, and Slint followed that.
+            let size = PhysicalSize::new(real.width, real.height);
+            w.dispatch_event(slint::platform::WindowEvent::Resized { size: size.to_logical(want) });
+            Some(size)
+        };
+        let main = self.main.window();
+        if let Some(size) = apply(main) {
+            // The main window keeps its size on screen, unless the page no longer fits.
+            let mut least = slint::LogicalSize::new(760.0, 480.0).to_physical(main.scale_factor());
+            main.with_winit_window(|ww| {
+                // Never more than the screen has room for, inside the frame and above a taskbar.
+                // Asking for more would also take a maximized window out of that state.
+                if let Some(m) = ww.current_monitor() {
+                    let (outer, bar) = (ww.outer_size(), (48.0 * ww.scale_factor()) as u32);
+                    least.width = least.width.min(m.size().width.saturating_sub(outer.width.saturating_sub(size.width)));
+                    least.height = least.height.min(m.size().height.saturating_sub(outer.height.saturating_sub(size.height) + bar));
+                }
+                ww.set_min_inner_size(Some(winit::dpi::PhysicalSize::new(least.width, least.height)));
+                if !ww.is_maximized() && (size.width < least.width || size.height < least.height) {
+                    let _ = ww.request_inner_size(winit::dpi::PhysicalSize::new(size.width.max(least.width), size.height.max(least.height)));
+                }
+            });
+        }
+        if let Some(c) = self.compact.borrow().as_ref() {
+            // The compact monitor fits what it shows, so it grows with it, and stays on its screen
+            // if it was.
+            let was = apply(c.window());
+            let size = compact_size(c);
+            if let Some(was) = was.filter(|was| *was != size) {
+                c.window().set_size(size);
+                let pos = c.window().position();
+                if let Some(Some(m)) = c.window().with_winit_window(|w| w.current_monitor()) {
+                    let fit = |at: i32, was: u32, now: u32, start: i32, len: u32| {
+                        let end = start + len as i32;
+                        if at + was as i32 <= end { at.min(end - now as i32).max(start.min(at)) } else { at }
+                    };
+                    let (mp, ms) = (m.position(), m.size());
+                    let to = PhysicalPosition::new(
+                        fit(pos.x, was.width, size.width, mp.x, ms.width),
+                        fit(pos.y, was.height, size.height, mp.y, ms.height),
+                    );
+                    if to != pos {
+                        c.window().set_position(to);
+                    }
                 }
             }
-        };
-        apply(self.main.window());
-        if let Some(c) = self.compact.borrow().as_ref() {
-            apply(c.window());
         }
     }
 
@@ -2406,6 +2521,12 @@ impl Ctrl {
     }
 
     fn show_main(self: &Rc<Self>) {
+        // Before the window is made and drawn, so opening from the tray is quick on a busy PC too.
+        self.shell.set_in_front(true);
+        // Windows may keep another program in front, and then says nothing to this window.
+        self.front_timer.start(TimerMode::SingleShot, Duration::from_secs(5), || {
+            with(|c| c.check_in_front());
+        });
         let first = !self.st.borrow().main_shown;
         let w = self.main.window();
         if w.is_minimized() {
@@ -2451,7 +2572,7 @@ impl Ctrl {
         let compact = self.compact.borrow();
         let Some(c) = compact.as_ref() else { return };
         let Some(Some(m)) = c.window().with_winit_window(|w| w.current_monitor().or_else(|| w.primary_monitor())) else { return };
-        let size = c.window().size();
+        let size = compact_size(c);
         let margin = (24.0 * c.window().scale_factor()) as i32;
         let x = m.position().x + m.size().width as i32 - size.width as i32 - margin;
         let y = m.position().y + margin;
@@ -2469,6 +2590,7 @@ impl Ctrl {
     fn hide_main(&self) {
         self.capture_placement();
         let _ = self.main.hide();
+        self.shell.set_in_front(false);
         self.st.borrow_mut().main_shown = false;
         self.update_demand();
         self.save_soon();
@@ -2489,6 +2611,13 @@ impl Ctrl {
         });
     }
 
+    /// Reads whether the window is in front, where Windows may not have said.
+    fn check_in_front(&self) {
+        let shown = self.st.borrow().main_shown;
+        let front = shown && self.main.window().with_winit_window(|w| w.has_focus()).unwrap_or(false);
+        self.shell.set_in_front(front);
+    }
+
     fn minimized_changed(self: &Rc<Self>, minimized: bool) {
         let to_tray = { let st = self.st.borrow(); st.s.tray_icon && st.s.minimize_to_tray };
         if minimized && to_tray {
@@ -2498,6 +2627,9 @@ impl Ctrl {
         }
         self.update_demand();
         if !minimized {
+            // Its screen's scale may have changed meanwhile.
+            self.apply_scale();
+            self.check_in_front();
             self.render_page();
         }
     }
@@ -2519,9 +2651,13 @@ impl Ctrl {
             }
         });
         let w = Rc::downgrade(self);
-        c.window().on_winit_window_event(move |_win, event| {
+        c.window().on_winit_window_event(move |window, event| {
             let Some(c) = w.upgrade() else { return EventResult::Propagate };
             c.setup_if_pending();
+            if let winit::event::WindowEvent::ScaleFactorChanged { scale_factor, .. } = event {
+                c.before_scale(window, *scale_factor as f32);
+                Timer::single_shot(Duration::ZERO, || with(|c| c.apply_scale()));
+            }
             if let winit::event::WindowEvent::Moved(pos) = event {
                 {
                     let mut st = c.st.borrow_mut();
@@ -2691,6 +2827,7 @@ impl Ctrl {
     #[allow(clippy::too_many_arguments)]
     fn ask(&self, title: &str, body: &str, lines: Vec<String>, confirm: &str, danger: bool, shield: bool, then: impl FnOnce(&Rc<Ctrl>) + 'static) {
         self.st.borrow_mut().dialog = Some(Box::new(then));
+        self.main.invoke_close_menu();
         let app = self.app();
         app.set_dialog_title(title.into());
         app.set_dialog_body(body.into());
@@ -2698,7 +2835,16 @@ impl Ctrl {
         app.set_dialog_confirm(confirm.into());
         app.set_dialog_danger(danger);
         app.set_dialog_shield(shield);
-        app.set_dialog_open(true);
+        // Not at once: a drop-down list that led here closes after this, and closing gives the
+        // keyboard back to the page behind.
+        Timer::single_shot(Duration::ZERO, || {
+            with(|c| {
+                let waiting = c.st.borrow().dialog.is_some();
+                if waiting {
+                    c.app().set_dialog_open(true);
+                }
+            })
+        });
     }
 
     /// kind: 0 done, 1 heads-up, 2 problem.

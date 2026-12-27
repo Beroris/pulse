@@ -198,6 +198,14 @@ impl Default for WinResolver {
 }
 
 impl MetaResolver for WinResolver {
+    fn begin(&mut self) {
+        unsafe {
+            // Lowest rather than below normal: that one is still above other programs' threads while
+            // the window is in front (shell::set_in_front).
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+        }
+    }
+
     fn identify(&mut self, key: ProcKey, name: &str) -> Identity {
         let mut id = Identity { started: local_time(key.created).map(Arc::from), ..Default::default() };
         if key.pid == 0 || key.pid == 4 || KERNEL_NAMES.iter().any(|k| k.eq_ignore_ascii_case(name)) {

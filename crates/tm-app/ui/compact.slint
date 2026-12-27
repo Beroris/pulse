@@ -14,8 +14,11 @@ export component CompactWindow inherits Window {
     icon: @image-url("../../../assets/icon.png");
     no-frame: true;
     always-on-top: true;
-    width: 216px;
-    height: max(48px, metrics.length * 46px + 14px);
+    // The size it wants, for the controller, which has to know it before the window has it.
+    out property <length> fit-width: 216px;
+    out property <length> fit-height: max(48px, metrics.length * 46px + 14px);
+    width: fit-width;
+    height: fit-height;
     background: Theme.card;
     default-font-family: "Geist";
 

@@ -1,7 +1,7 @@
 import "../../../assets/fonts/GeistVariable.ttf";
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
-import { Icon, Button, Card } from "widgets.slint";
+import { Icon, Button, Card, Lists } from "widgets.slint";
 import { MenuHost, Menus } from "menu.slint";
 import { Palette } from "std-widgets.slint";
 import { Sidebar } from "sidebar.slint";
@@ -33,14 +33,36 @@ export component MainWindow inherits Window {
     changed dark => { Palette.color-scheme = self.dark ? ColorScheme.dark : ColorScheme.light; }
     init => { Palette.color-scheme = Theme.dark ? ColorScheme.dark : ColorScheme.light; }
 
+    // The widest page, Processes, needs 680px, and the full sidebar takes 220px. Set as the width
+    // changes, not bound to it: the sidebar's width is part of what the window's is worked out from.
+    property <bool> narrow;
+    changed width => { root.narrow = root.width < 900px; }
+
     public function focus-search() {
         if App.page == 1 { processes.focus-search(); }
     }
+    // Shortcuts only work while something has the focus, and a page takes its own with it when it
+    // closes. A dialog or a menu keeps it.
+    public function settle-focus() {
+        if !App.dialog-open && !Menus.open {
+            if App.page == 1 { processes.focus-table(); } else { keys.focus(); }
+        }
+    }
+    // Slint drops the focus when what has it is scrolled out of sight. The controller clears `heard`
+    // as a key arrives, and calls this after it: true when nothing had the focus, and now something does.
+    in-out property <bool> heard;
+    public function recover-focus() -> bool {
+        if root.heard || App.dialog-open || Menus.open || Lists.open { return false; }
+        root.settle-focus();
+        return true;
+    }
+    public function close-menu() { Menus.open = false; }
     public function focus-table() {
         if App.page == 1 { processes.focus-table(); }
     }
 
     keys := FocusScope {
+        capture-key-pressed(e) => { root.heard = true; reject }
         // Shortcuts reach here when nothing inside handled them.
         key-pressed(e) => {
             if e.modifiers.control && !e.modifiers.alt {
@@ -54,13 +76,14 @@ export component MainWindow inherits Window {
                 if e.text == "m" || e.text == "M" { App.open-compact(); return accept; }
                 if e.text == "b" || e.text == "B" { App.toggle-sidebar(); return accept; }
             }
-            if e.text == Key.F5 { App.shortcut("refresh"); return accept; }
+            // The dialog hears this itself while it has the focus.
             if e.text == Key.Escape && App.dialog-open { App.dialog-cancelled(); return accept; }
+            if e.text == Key.F5 { App.shortcut("refresh"); return accept; }
             reject
         }
 
         HorizontalLayout {
-            Sidebar { }
+            Sidebar { narrow: root.narrow; }
             Rectangle {
                 horizontal-stretch: 1;
                 // The page layer, as in Windows 11's own apps: a lighter sheet over the window base
@@ -120,7 +143,7 @@ export component MainWindow inherits Window {
         width: root.width;
         height: root.height;
         closed => {
-            if App.page == 1 { processes.focus-table(); } else { keys.focus(); }
+            root.settle-focus();
         }
         chosen(id, value) => {
             // Processes
@@ -154,54 +177,67 @@ export component MainWindow inherits Window {
     if App.dialog-open: Rectangle {
         background: Theme.scrim;
         TouchArea { }
-        Card {
-            x: (root.width - self.width) / 2;
-            y: max(20px, (root.height - self.height) / 2 - 20px);
-            width: min(root.width - 60px, 460px);
-            height: dl.preferred-height;
-            clip: true;
-            background: Theme.dark ? #1c1c1c : #ffffff;
-            drop-shadow-blur: 30px;
-            drop-shadow-color: #00000070;
-            border-width: 1px;
-            border-color: Theme.edge;
-            // Laid out like Windows' own dialogs: the question on top, the buttons on a band below,
-            // sharing its width.
-            dl := VerticalLayout {
-                VerticalLayout {
-                    padding: 24px;
-                    padding-bottom: 22px;
-                    spacing: 12px;
-                    Text { text: App.dialog-title; color: Theme.text; font-size: 18px; font-weight: 600; wrap: word-wrap; }
-                    if App.dialog-body != "": Text { text: App.dialog-body; color: Theme.secondary; font-size: Theme.body; wrap: word-wrap; }
-                    if App.dialog-lines.length > 0: Rectangle {
-                        border-radius: Theme.radius-small;
-                        background: Theme.raised;
-                        height: lines.preferred-height;
-                        lines := VerticalLayout {
-                            padding: 10px;
-                            spacing: 2px;
-                            for l in App.dialog-lines: Text { text: l; color: Theme.text; font-size: Theme.small; overflow: elide; }
+        // Tab goes round the two buttons rather than out to the page behind, and Esc is Cancel.
+        FocusScope {
+            focus-on-click: false;
+            focus-on-tab-navigation: false;
+            capture-key-pressed(e) => {
+                if e.text == Key.Tab || e.text == Key.Backtab {
+                    if confirm.focused { cancel.focus-by-key(); } else { confirm.focus-by-key(); }
+                    return accept;
+                }
+                if e.text == Key.Escape { App.dialog-cancelled(); return accept; }
+                reject
+            }
+            Card {
+                x: (root.width - self.width) / 2;
+                y: max(20px, (root.height - self.height) / 2 - 20px);
+                width: min(root.width - 60px, 460px);
+                height: dl.preferred-height;
+                clip: true;
+                background: Theme.dark ? #1c1c1c : #ffffff;
+                drop-shadow-blur: 30px;
+                drop-shadow-color: #00000070;
+                border-width: 1px;
+                border-color: Theme.edge;
+                // Laid out like Windows' own dialogs: the question on top, the buttons on a band below,
+                // sharing its width.
+                dl := VerticalLayout {
+                    VerticalLayout {
+                        padding: 24px;
+                        padding-bottom: 22px;
+                        spacing: 12px;
+                        Text { text: App.dialog-title; color: Theme.text; font-size: 18px; font-weight: 600; wrap: word-wrap; }
+                        if App.dialog-body != "": Text { text: App.dialog-body; color: Theme.secondary; font-size: Theme.body; wrap: word-wrap; }
+                        if App.dialog-lines.length > 0: Rectangle {
+                            border-radius: Theme.radius-small;
+                            background: Theme.raised;
+                            height: lines.preferred-height;
+                            lines := VerticalLayout {
+                                padding: 10px;
+                                spacing: 2px;
+                                for l in App.dialog-lines: Text { text: l; color: Theme.text; font-size: Theme.small; overflow: elide; }
+                            }
                         }
                     }
-                }
-                Rectangle {
-                    background: Theme.sidebar;
-                    height: foot.preferred-height;
-                    Rectangle { y: 0; height: 1px; background: Theme.card-edge; }
-                    foot := HorizontalLayout {
-                        padding: 24px;
-                        padding-top: 20px;
-                        padding-bottom: 20px;
-                        spacing: 8px;
-                        confirm := Button {
-                            horizontal-stretch: 1;
-                            text: App.dialog-confirm;
-                            icon: App.dialog-shield ? Icons.shield : "";
-                            kind: App.dialog-danger ? 2 : 1;
-                            clicked => { App.dialog-confirmed(); }
+                    Rectangle {
+                        background: Theme.sidebar;
+                        height: foot.preferred-height;
+                        Rectangle { y: 0; height: 1px; background: Theme.card-edge; }
+                        foot := HorizontalLayout {
+                            padding: 24px;
+                            padding-top: 20px;
+                            padding-bottom: 20px;
+                            spacing: 8px;
+                            confirm := Button {
+                                horizontal-stretch: 1;
+                                text: App.dialog-confirm;
+                                icon: App.dialog-shield ? Icons.shield : "";
+                                kind: App.dialog-danger ? 2 : 1;
+                                clicked => { App.dialog-confirmed(); }
+                            }
+                            cancel := Button { horizontal-stretch: 1; text: App.dialog-cancel; clicked => { App.dialog-cancelled(); } }
                         }
-                        Button { horizontal-stretch: 1; text: App.dialog-cancel; clicked => { App.dialog-cancelled(); } }
                     }
                 }
             }

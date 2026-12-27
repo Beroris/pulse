@@ -1,7 +1,7 @@
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { ServiceRow, ColumnData } from "types.slint";
-import { Icon, IconButton, Button, SearchBox, Segmented, Card, Badge, Select, Divider } from "widgets.slint";
+import { Icon, IconButton, Button, SearchBox, Segmented, Card, Badge, Select, Divider, RowFill, EmptyState } from "widgets.slint";
 import { ListView, ScrollView, HeaderCell } from "table.slint";
 import { Menus, MenuEntry } from "menu.slint";
 
@@ -13,20 +13,12 @@ component ServiceItem inherits Rectangle {
     in property <length> fill-w;
     property <length> w1: cols[1].width > 0 ? cols[1].width : fill-w;
     height: 34px;
-    // Rounded and inset, like the process list.
-    Rectangle {
-        x: 4px;
-        y: 1px;
-        width: parent.width - 8px;
-        height: parent.height - 2px;
-        border-radius: Theme.radius-small;
-        background: root.data.selected ? Theme.accent-soft : ta.has-hover ? Theme.hover : transparent;
-    }
+    RowFill { selected: root.data.selected; hovered: ta.has-hover; pressed: ta.pressed; }
     accessible-role: list-item;
     accessible-label: data.display + ", " + data.status;
     accessible-item-selected: data.selected;
     ta := TouchArea {
-        clicked => { App.service-select(root.index); }
+        clicked => { App.settle-focus(); App.service-select(root.index); }
         pointer-event(e) => {
             if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
                 App.service-select(root.index);
@@ -138,7 +130,7 @@ export component ServicesPage inherits Rectangle {
                                 row-height: 40px;
                                 pad-left: i == 0 ? 12px : 10px;
                                 column: c;
-                                clicked => { App.service-sort(i); }
+                                clicked => { App.settle-focus(); App.service-sort(i); }
                                 resize-started => { App.service-resize-started(root.fill-w); }
                                 resized(w) => { App.service-resized(i, w); }
                                 context(x, y) => { Menus.show([{ id: "service-reset-columns", title: "Reset column widths", icon: Icons.restart }], [], x, y); }
@@ -153,8 +145,29 @@ export component ServicesPage inherits Rectangle {
                     content-width: max(self.visible-width, root.content-w);
                     for r[i] in App.service-rows: ServiceItem { data: r; index: i; cols: App.service-columns; fill-w: root.fill-w; }
                 }
-                if App.services-loading && App.service-rows.length == 0: Text { y: 80px; width: parent.width; horizontal-alignment: center; text: "Reading services…"; color: Theme.tertiary; }
-                if !App.services-loading && App.service-rows.length == 0: Text { y: 80px; width: parent.width; horizontal-alignment: center; text: "Nothing matches."; color: Theme.tertiary; }
+                if App.services-loading && App.service-rows.length == 0: EmptyState { y: 40px; height: parent.height - 40px; icon: Icons.services; title: "Reading services…"; }
+                if !App.services-loading && App.service-rows.length == 0: EmptyState {
+                    y: 40px;
+                    height: parent.height - 40px;
+                    icon: App.services-failed ? Icons.warning : Icons.search;
+                    title: App.services-failed ? "Windows didn’t give a list of services" : "Nothing matches";
+                    detail: App.services-failed ? "" : "No service fits this search and these filters.";
+                    action: App.services-failed ? "Try again" : "Show all";
+                    act => {
+                        // The button is about to go.
+                        App.settle-focus();
+                        if App.services-failed {
+                            App.services-refresh();
+                        } else {
+                            App.services-filter = 0;
+                            App.services-start-filter = 0;
+                            App.services-search = "";
+                            App.services-search-edited("");
+                            App.services-filter-changed(0);
+                            App.services-start-filter-changed(0);
+                        }
+                    }
+                }
             }
             if App.service-selected >= 0: Card {
                 width: 360px;
@@ -168,7 +181,7 @@ export component ServicesPage inherits Rectangle {
                             Text { text: App.service-display; color: Theme.text; font-size: Theme.heading; font-weight: 600; wrap: word-wrap; }
                             Text { text: App.service-name + " · " + App.service-status; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
                         }
-                        IconButton { icon: Icons.close; tip: "Close"; clicked => { App.service-select(-1); } }
+                        IconButton { icon: Icons.close; tip: "Close"; clicked => { App.service-select(-1); App.settle-focus(); } }
                     }
                     HorizontalLayout {
                         spacing: 6px;
@@ -183,7 +196,7 @@ export component ServicesPage inherits Rectangle {
                             horizontal-stretch: 1;
                             label: "Startup type";
                             options: ["Automatic", "Automatic (delayed)", "Manual", "Disabled"];
-                            selected: max(0, App.service-start-index);
+                            selected <=> App.service-start-index;
                             changed(i) => { App.service-set-start(i); }
                         }
                     }

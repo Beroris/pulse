@@ -1,6 +1,6 @@
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
-import { Icon, IconButton, FocusRing } from "widgets.slint";
+import { Icon, IconButton, KeyFocus } from "widgets.slint";
 
 // One line of the sidebar, laid out like Windows' navigation pane: icon, label, a quiet fill on
 // the current page. `index` -1 is an action rather than a page.
@@ -11,6 +11,7 @@ component NavItem inherits Rectangle {
     in property <string> hint;
     in property <string> tip;
     in property <color> ink: Theme.secondary;
+    in property <bool> slim;
     callback activated;
     property <bool> active: index >= 0 && App.page == index;
     height: 36px;
@@ -25,7 +26,7 @@ component NavItem inherits Rectangle {
         if root.index >= 0 { App.navigate(root.index); } else { root.activated(); }
     }
     HorizontalLayout {
-        padding-left: App.sidebar-compact ? (root.width - 16px) / 2 : 12px;
+        padding-left: root.slim ? (root.width - 16px) / 2 : 12px;
         spacing: 14px;
         Icon {
             d: root.icon;
@@ -34,7 +35,7 @@ component NavItem inherits Rectangle {
             color: root.active ? Theme.accent : root.ink;
             y: (parent.height - self.height) / 2;
         }
-        if !App.sidebar-compact: Text {
+        if !root.slim: Text {
             text: root.label;
             color: root.active ? Theme.text : root.ink;
             font-size: Theme.body;
@@ -45,9 +46,12 @@ component NavItem inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.go(); }
+        // Not kept here: the line may go, and Enter should do nothing after a click.
+        clicked => { App.settle-focus(); root.go(); }
     }
-    if ta.has-hover && (App.sidebar-compact || root.tip != ""): Tooltip {
+    // From the keyboard the focus stays in the list, to go on to the next one.
+    kf := KeyFocus { activated => { root.go(); if root.index >= 0 { kf.keep(); } } }
+    if ta.has-hover && (root.slim || root.tip != ""): Tooltip {
         Text {
             text: root.tip != "" ? root.tip : root.hint != "" ? root.label + "  " + root.hint : root.label;
             color: Theme.text;
@@ -57,7 +61,10 @@ component NavItem inherits Rectangle {
 }
 
 export component Sidebar inherits Rectangle {
-    width: App.sidebar-compact ? 56px : 220px;
+    // Too little room for the names beside a page: only the icons, whatever the setting says.
+    in property <bool> narrow;
+    property <bool> slim: App.sidebar-compact || narrow;
+    width: root.slim ? 56px : 220px;
     // On the window base, like the title bar above it: the page sits on its own layer beside it.
     background: transparent;
     animate width { duration: Theme.calm; easing: ease-out; }
@@ -67,13 +74,14 @@ export component Sidebar inherits Rectangle {
         // under it, level with the top of the page.
         padding-top: 4px;
         spacing: 2px;
-        NavItem { icon: Icons.overview; label: "Overview"; index: 0; hint: "Ctrl+1"; }
-        NavItem { icon: Icons.processes; label: "Processes"; index: 1; hint: "Ctrl+2"; }
-        NavItem { icon: Icons.performance; label: "Performance"; index: 2; hint: "Ctrl+3"; }
-        NavItem { icon: Icons.startup; label: "Startup apps"; index: 3; hint: "Ctrl+4"; }
-        NavItem { icon: Icons.services; label: "Services"; index: 4; hint: "Ctrl+5"; }
+        NavItem { slim: root.slim; icon: Icons.overview; label: "Overview"; index: 0; hint: "Ctrl+1"; }
+        NavItem { slim: root.slim; icon: Icons.processes; label: "Processes"; index: 1; hint: "Ctrl+2"; }
+        NavItem { slim: root.slim; icon: Icons.performance; label: "Performance"; index: 2; hint: "Ctrl+3"; }
+        NavItem { slim: root.slim; icon: Icons.startup; label: "Startup apps"; index: 3; hint: "Ctrl+4"; }
+        NavItem { slim: root.slim; icon: Icons.services; label: "Services"; index: 4; hint: "Ctrl+5"; }
         Rectangle { vertical-stretch: 1; }
         if App.update-offer != "": NavItem {
+            slim: root.slim;
             icon: Icons.arrow-down;
             label: "Update to " + App.update-offer;
             index: -1;
@@ -82,6 +90,7 @@ export component Sidebar inherits Rectangle {
             activated => { App.update-clicked(); }
         }
         if !App.elevated: NavItem {
+            slim: root.slim;
             icon: Icons.shield;
             label: "Run as administrator";
             index: -1;
@@ -89,6 +98,7 @@ export component Sidebar inherits Rectangle {
             activated => { App.restart-elevated(); }
         }
         NavItem {
+            slim: root.slim;
             icon: Icons.compact;
             label: "Compact monitor";
             index: -1;
@@ -104,23 +114,23 @@ export component Sidebar inherits Rectangle {
         // own; the narrow sidebar has no room beside the icon, so there it goes underneath.
         Rectangle {
             height: 36px;
-            NavItem { icon: Icons.settings; label: "Settings"; index: 5; hint: "Ctrl+,"; }
+            NavItem { slim: root.slim; icon: Icons.settings; label: "Settings"; index: 5; hint: "Ctrl+,"; }
             // Not until the sidebar has opened most of the way: while it is still narrow the
             // button would pass under the pointer that just pressed Expand.
-            if !App.sidebar-compact && root.width > 190px: IconButton {
+            if !root.slim && root.width > 190px: IconButton {
                 x: parent.width - self.width - 2px;
                 y: 2px;
                 icon: Icons.sidebar;
                 tip: "Collapse sidebar  Ctrl+B";
-                clicked => { App.toggle-sidebar(); }
+                clicked => { App.toggle-sidebar(); App.settle-focus(); }
             }
         }
-        if App.sidebar-compact: HorizontalLayout {
+        if root.slim && !root.narrow: HorizontalLayout {
             alignment: center;
             IconButton {
                 icon: Icons.sidebar;
                 tip: "Expand sidebar  Ctrl+B";
-                clicked => { App.toggle-sidebar(); }
+                clicked => { App.toggle-sidebar(); App.settle-focus(); }
             }
         }
     }

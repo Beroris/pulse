@@ -470,6 +470,32 @@ mod tests {
         });
     }
 
+    /// What each step before the first numbers costs. Not a pass/fail test:
+    /// `cargo test --release -p tm-windows -- --ignored --nocapture start_costs`
+    #[test]
+    #[ignore]
+    fn start_costs() {
+        fn time<T>(label: &str, f: impl FnOnce() -> T) -> T {
+            let t = std::time::Instant::now();
+            let r = f();
+            println!("{label:<34}{:>8.3} ms", t.elapsed().as_secs_f64() * 1000.0);
+            r
+        }
+        let mut s = time("new sampler", WinSampler::new);
+        time("processor", info::cpu_info);
+        time("memory modules", info::mem_info);
+        time("Windows' name", info::os_name);
+        time("host name", info::host_name);
+        time("graphics adapters", gpu::Gpus::new);
+        time("disks", || s.disks.describe());
+        time("network adapters", || s.nets.describe());
+        time("describing again, all of it", || s.describe(true));
+        time("describing again, as every 30 s", || s.describe(false));
+        let req = SampleRequest { processes: true, windows: true, services: true, process_gpu: true, memory_detail: false, sensors: true, gpu_engines: false, fps: false };
+        time("first sample", || s.sample(&req));
+        time("second sample", || s.sample(&req));
+    }
+
     #[test]
     fn samples_real_counters() {
         let mut s = WinSampler::new();

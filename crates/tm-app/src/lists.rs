@@ -250,6 +250,8 @@ const IMPORTANT: &[&str] = &[
 pub struct Services {
     pub loaded: bool,
     pub loading: bool,
+    /// A full read was asked for while another was running: do it next.
+    pub full_next: bool,
     pub list: Vec<ServiceInfo>,
     pub search: String,
     /// 0 all, 1 running, 2 stopped

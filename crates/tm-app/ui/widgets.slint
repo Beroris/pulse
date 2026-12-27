@@ -29,6 +29,37 @@ export component FocusRing inherits Rectangle {
     background: transparent;
 }
 
+// Lets the keyboard reach something that is otherwise a touch area: put it inside, on top.
+export component KeyFocus inherits FocusScope {
+    in property <length> radius: Theme.radius-small;
+    callback activated;
+    property <bool> keyed;
+    focus-on-click: false;
+    // Takes the focus back, ring and all, after what it did moved it.
+    public function keep() { root.focus(); root.keyed = true; }
+    focus-gained(r) => { root.keyed = r == FocusReason.tab-navigation; }
+    key-pressed(e) => {
+        if e.text == Key.Return || e.text == " " { root.activated(); return accept; }
+        reject
+    }
+    FocusRing { show: root.has-focus && root.keyed; border-radius: root.radius; }
+}
+
+// The fill behind a table row: rounded and inset from the edges, as in Windows' own lists.
+export component RowFill inherits Rectangle {
+    in property <bool> selected;
+    in property <bool> hovered;
+    in property <bool> pressed;
+    Rectangle {
+        x: 4px;
+        y: 1px;
+        width: parent.width - 8px;
+        height: parent.height - 2px;
+        border-radius: Theme.radius-small;
+        background: root.selected ? (root.hovered && !root.pressed ? Theme.accent-hover : Theme.accent-soft) : root.pressed ? Theme.pressed : root.hovered ? Theme.hover : transparent;
+    }
+}
+
 // kind: 0 normal, 1 primary (accent), 2 danger, 3 quiet (no fill until hovered)
 export component Button inherits Rectangle {
     in property <string> text;
@@ -37,7 +68,10 @@ export component Button inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> tip;
     callback clicked;
+    out property <bool> focused: fs.has-focus;
     public function focus-me() { fs.focus(); }
+    // As if reached with Tab: with the ring.
+    public function focus-by-key() { fs.focus(); root.keyed = true; }
     forward-focus: fs;
     property <bool> keyed;
     height: 32px;
@@ -120,7 +154,7 @@ export component IconButton inherits Rectangle {
     ta := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => { fs.focus(); root.clicked(); }
     }
     fs := FocusScope {
         // The touch area takes clicks; a focus scope on top would swallow the first one to take focus.
@@ -314,6 +348,11 @@ export component SearchBox inherits Rectangle {
     }
 }
 
+// Whether a Select has its list open: keys belong to the list then.
+export global Lists {
+    in-out property <bool> open;
+}
+
 // A drop-down list of choices.
 export component Select inherits Rectangle {
     in property <[string]> options;
@@ -352,20 +391,22 @@ export component Select inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
-        clicked => { fs.focus(); popup.show(); }
+        clicked => { fs.focus(); root.show-list(); }
     }
     fs := FocusScope {
         // The touch area takes clicks; a focus scope on top would swallow the first one to take focus.
         focus-on-click: false;
-        focus-gained(r) => { root.keyed = r == FocusReason.tab-navigation; }
+        // Also when its list closes, which gives the focus back.
+        focus-gained(r) => { Lists.open = false; root.keyed = r == FocusReason.tab-navigation; }
         key-pressed(e) => {
             if e.text == Key.UpArrow && root.selected > 0 { root.selected -= 1; root.changed(root.selected); return accept; }
             if e.text == Key.DownArrow && root.selected < root.options.length - 1 { root.selected += 1; root.changed(root.selected); return accept; }
-            if e.text == " " || e.text == Key.Return { popup.show(); return accept; }
+            if e.text == " " || e.text == Key.Return { root.show-list(); return accept; }
             reject
         }
     }
     FocusRing { show: fs.has-focus && root.keyed; border-radius: root.border-radius; }
+    function show-list() { Lists.open = true; popup.show(); }
     popup := PopupWindow {
         x: 0;
         y: root.height + 4px;
@@ -560,4 +601,29 @@ export component SettingRow inherits Rectangle {
 export component Divider inherits Rectangle {
     height: 1px;
     background: Theme.divider;
+}
+
+// What a table shows when it has no rows: why, and a way out when there is one.
+export component EmptyState inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> detail;
+    in property <string> action;
+    callback act;
+    VerticalLayout {
+        alignment: center;
+        padding: 24px;
+        spacing: 4px;
+        if root.icon != "": Rectangle {
+            height: 34px;
+            Icon { y: 0; d: root.icon; size: 24px; weight: 1.4px; color: Theme.tertiary; }
+        }
+        Text { text: root.title; color: Theme.text; font-size: Theme.body; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
+        if root.detail != "": Text { text: root.detail; color: Theme.tertiary; font-size: Theme.small; horizontal-alignment: center; wrap: word-wrap; }
+        if root.action != "": HorizontalLayout {
+            alignment: center;
+            padding-top: 10px;
+            Button { text: root.action; clicked => { root.act(); } }
+        }
+    }
 }

@@ -11,6 +11,8 @@ export global App {
     in property <string> version;
     in property <string> machine;
     callback navigate(int);
+    // Puts the keyboard back on something that is there: the process table, or the window's shortcuts.
+    callback settle-focus();
     callback toggle-sidebar();
     callback open-compact();
     callback restart-elevated();
@@ -148,6 +150,8 @@ export global App {
     callback service-columns-reset();
     in property <string> services-summary;
     in property <bool> services-loading;
+    // Windows refused the list and there is no earlier one to show.
+    in property <bool> services-failed;
     in-out property <string> services-search;
     in-out property <int> services-filter;
     in property <int> service-selected: -1;
@@ -157,7 +161,7 @@ export global App {
     in property <string> service-status;
     in property <bool> service-running;
     in property <bool> service-can-stop;
-    in property <int> service-start-index: -1;
+    in-out property <int> service-start-index: -1;
     in property <bool> service-start-choosable;
     in property <[StatData]> service-facts;
     in property <string> service-warning;

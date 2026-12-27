@@ -120,22 +120,34 @@ impl Table {
 
     /// The processes behind the selection, each once.
     pub fn selected_procs(&self) -> Vec<&ProcNow> {
-        let mut seen = HashSet::new();
         let mut out = Vec::new();
+        if self.selected.is_empty() {
+            return out;
+        }
+        let mut seen = HashSet::new();
         // Keep table order for a predictable confirmation list.
         let mut ids: Vec<&RowId> = self.selected.iter().collect();
-        ids.sort_by_key(|id| self.index_of(id).unwrap_or(usize::MAX));
+        // This runs on every refresh. A few rows are quickest to search for; Ctrl+A selects them
+        // all, and then they are looked up.
+        let few = ids.len() <= 8;
+        let place: HashMap<&RowId, usize> = if few {
+            ids.iter().filter_map(|&id| Some((id, self.rows.iter().position(|r| r.id == *id)?))).collect()
+        } else {
+            self.rows.iter().enumerate().map(|(i, r)| (&r.id, i)).collect()
+        };
+        let procs: HashMap<ProcKey, &ProcNow> = if few { HashMap::new() } else { self.procs.iter().map(|p| (p.key, p)).collect() };
+        ids.sort_by_key(|id| place.get(id).copied().unwrap_or(usize::MAX));
         for id in ids {
             match id {
                 RowId::Proc(k) => {
-                    if let Some(p) = self.proc_by_key(*k) {
+                    if let Some(p) = if few { self.proc_by_key(*k) } else { procs.get(k).copied() } {
                         if seen.insert(p.key) {
                             out.push(p);
                         }
                     }
                 }
                 RowId::Group(name) => {
-                    let members: Vec<&ProcNow> = match self.rows.iter().find(|r| &r.id == id).map(|r| &r.kind) {
+                    let members: Vec<&ProcNow> = match place.get(id).map(|&i| &self.rows[i].kind) {
                         Some(RowKind::Group { members, .. }) => members.iter().map(|&i| &self.procs[i]).collect(),
                         _ => self.procs.iter().filter(|p| table::group_key(&self.procs, p.key).is_some_and(|k| k == *name)).collect(),
                     };
@@ -409,6 +421,10 @@ fn status_text(s: ProcStatus) -> &'static str {
     }
 }
 
+fn status_cell(s: ProcStatus) -> CellData {
+    CellData { tone: if s == ProcStatus::NotResponding { 2 } else { 0 }, ..cell(status_text(s), 0.0) }
+}
+
 fn column_sub(c: Column, f: &Frame) -> String {
     match c {
         Column::Cpu => f.cpu.total.map(format::pct).unwrap_or_default(),
@@ -432,7 +448,10 @@ fn heat_rate(v: Option<f64>) -> f32 {
 }
 
 fn cell(text: impl Into<SharedString>, heat: f32) -> CellData {
-    CellData { text: text.into(), heat: if heat < 0.02 { 0.0 } else { heat } }
+    let text: SharedString = text.into();
+    // Nothing going on, or not known: drawn quieter, so the rows that are doing something stand out.
+    let quiet = matches!(text.as_str(), "0%" | "0 MB/s" | UNKNOWN);
+    CellData { text, heat: if heat < 0.02 { 0.0 } else { heat }, tone: quiet as i32 }
 }
 
 const UNKNOWN: &str = "—";
@@ -442,7 +461,7 @@ fn proc_cell(c: Column, p: &ProcNow, cx: &CellContext) -> CellData {
     match c {
         Column::Name => cell(p.name.as_ref(), 0.0),
         Column::Pid => cell(p.key.pid.to_string(), 0.0),
-        Column::Status => cell(status_text(p.status), 0.0),
+        Column::Status => status_cell(p.status),
         Column::User => cell(p.user().unwrap_or(""), 0.0),
         Column::Cpu => cell(p.cpu.map(format::pct_column).unwrap_or_else(|| UNKNOWN.into()), heat_pct(p.cpu)),
         Column::Memory => cell(mem(cx, p.private_ws), heat_mem(p.private_ws, cx.mem_total)),
@@ -471,7 +490,7 @@ fn proc_cell(c: Column, p: &ProcNow, cx: &CellContext) -> CellData {
 fn group_cell(c: Column, first: &ProcNow, a: &Agg, status: ProcStatus, same_user: bool, cx: &CellContext) -> CellData {
     match c {
         Column::Pid | Column::Started | Column::Priority | Column::GpuEngine => cell("", 0.0),
-        Column::Status => cell(status_text(status), 0.0),
+        Column::Status => status_cell(status),
         Column::User => cell(if same_user { first.user().unwrap_or("") } else { "" }, 0.0),
         Column::Cpu => cell(a.cpu.map(format::pct_column).unwrap_or_else(|| UNKNOWN.into()), heat_pct(a.cpu)),
         Column::Memory => cell(mem(cx, a.private_ws), heat_mem(a.private_ws, cx.mem_total)),
@@ -635,6 +654,44 @@ mod tests {
     }
 
     #[test]
+    fn a_big_selection_matches_the_table() {
+        // Past a few rows the selection is looked up another way. Both must agree.
+        let mut s = Settings::default();
+        s.view = ViewMode::Grouped;
+        s.sort = Column::Name;
+        s.sort_desc = false;
+        let mut t = Table::default();
+        let mut all: Vec<ProcNow> = (1..=12).map(|i| p(i * 10, &format!("p{i:02}.exe"))).collect();
+        all.extend([p(200, "many.exe"), p(210, "many.exe"), p(220, "many.exe")]);
+        t.procs = Arc::new(all);
+        t.rebuild(&s);
+        let in_order = |t: &Table| -> Vec<u32> {
+            let mut out = Vec::new();
+            for r in t.rows.iter().filter(|r| t.selected.contains(&r.id)) {
+                match (&r.id, &r.kind) {
+                    (RowId::Proc(k), _) => out.push(k.pid),
+                    (_, RowKind::Group { members, .. }) => out.extend(members.iter().map(|&i| t.procs[i].key.pid)),
+                    _ => {}
+                }
+            }
+            let mut seen = HashSet::new();
+            out.retain(|p| seen.insert(*p));
+            out
+        };
+        assert!(t.rows.iter().any(|r| matches!(r.id, RowId::Group(_))), "the three helpers share a row");
+        t.selected = t.rows.iter().map(|r| r.id.clone()).collect();
+        // A member of a selected group, on its own too: still counted once.
+        t.selected.insert(RowId::Proc(ProcKey { pid: 210, created: 210 }));
+        assert!(t.selected.len() > 8);
+        let got: Vec<u32> = t.selected_procs().iter().map(|p| p.key.pid).collect();
+        assert_eq!(got, in_order(&t));
+        assert_eq!(got.len(), 15);
+        t.selected = t.rows.iter().take(4).map(|r| r.id.clone()).collect();
+        let got: Vec<u32> = t.selected_procs().iter().map(|p| p.key.pid).collect();
+        assert_eq!(got, in_order(&t));
+    }
+
+    #[test]
     fn keyboard_moves_and_clamps() {
         let (mut t, _) = table();
         assert_eq!(t.move_cursor(1, false), Some(0), "first press lands on the first row");
@@ -665,11 +722,79 @@ mod tests {
         assert_eq!(proc_cell(Column::Disk, &x, &cx).text, UNKNOWN);
     }
 
+    /// What a refresh of the table costs with many processes. Not a pass/fail test:
+    /// `cargo test --release -p tm-app -- --ignored --nocapture table_costs`
+    #[test]
+    #[ignore]
+    fn table_costs() {
+        let make = |n: u32, tick: u32| -> Arc<Vec<ProcNow>> {
+            Arc::new(
+                (1..=n)
+                    .map(|i| {
+                        // As on a real machine: a third are service hosts, helpers share a program,
+                        // and one in ten is doing something.
+                        let name = if i % 3 == 0 { "svchost.exe".to_string() } else { format!("Program {:03}.exe", (i * 7919) % (n / 3)) };
+                        let busy = (i + tick) % 10 == 0;
+                        let services = if i % 3 == 0 { vec![(format!("svc{i}").into(), format!("Windows Service {}", (i * 31) % n).into())] } else { vec![] };
+                        ProcNow {
+                            key: ProcKey { pid: i * 4 + 8, created: i as u64 },
+                            name: name.as_str().into(),
+                            cpu: Some(if busy { (i % 17) as f32 / 3.0 } else { 0.0 }),
+                            private_ws: ((i as u64 * 7_919) % 400) << 20 | (tick as u64) << 12,
+                            read: Some(if busy { 1e6 } else { 0.0 }),
+                            write: Some(0.0),
+                            gpu: Some(0.0),
+                            has_window: i % 11 == 0,
+                            services,
+                            ..Default::default()
+                        }
+                    })
+                    .collect(),
+            )
+        };
+        let f = Frame { process_gpu: true, ..Default::default() };
+        let icons = HashMap::new();
+        for n in [150, 300, 600] {
+            let ticks: Vec<_> = (0..4).map(|t| make(n, t)).collect();
+            for (view, sort) in [(ViewMode::Grouped, Column::Cpu), (ViewMode::Tree, Column::Cpu), (ViewMode::List, Column::Cpu), (ViewMode::List, Column::Name)] {
+                let s = Settings { view, sort, sort_desc: sort == Column::Cpu, ..Default::default() };
+                let cx = CellContext { frame: &f, mem_total: 16 << 30, icons: &icons, mem_mb: false };
+                let mut t = Table::default();
+                let rows = RowsModel::default();
+                let (mut build, mut format, mut push) = (0.0, 0.0, 0.0);
+                const ROUNDS: usize = 200;
+                for k in 0..ROUNDS {
+                    t.procs = ticks[k % 4].clone();
+                    let a = std::time::Instant::now();
+                    t.rebuild(&s);
+                    let b = std::time::Instant::now();
+                    let made = t.view_rows(&s, &cx);
+                    let c = std::time::Instant::now();
+                    rows.push(made);
+                    build += (b - a).as_secs_f64();
+                    format += (c - b).as_secs_f64();
+                    push += c.elapsed().as_secs_f64();
+                }
+                let ms = 1000.0 / ROUNDS as f64;
+                println!("{n:>4} processes, {view:?} by {sort:?}: sort {:.3} ms, format {:.3} ms, push {:.3} ms", build * ms, format * ms, push * ms);
+            }
+        }
+    }
+
+    #[test]
+    fn idle_values_are_quiet_and_a_hung_app_is_not() {
+        assert_eq!(cell("0%", 0.0).tone, 1);
+        assert_eq!(cell(UNKNOWN, 0.0).tone, 1);
+        assert_eq!(cell("0.4%", 0.0).tone, 0);
+        assert_eq!(status_cell(ProcStatus::NotResponding).tone, 2);
+        assert_eq!(status_cell(ProcStatus::Running).tone, 0);
+    }
+
     #[test]
     fn a_refresh_changes_rows_in_place() {
         use slint::Model;
         let rows = RowsModel::default();
-        let row = |name: &str, cpu: &str| (ProcRowData { name: name.into(), ..Default::default() }, vec![CellData { text: cpu.into(), heat: 0.0 }]);
+        let row = |name: &str, cpu: &str| (ProcRowData { name: name.into(), ..Default::default() }, vec![CellData { text: cpu.into(), ..Default::default() }]);
         rows.push(vec![row("a", "1%"), row("b", "2%")]);
         let model = rows.model();
         let first_cells = model.row_data(0).unwrap().cells;

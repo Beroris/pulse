@@ -36,12 +36,14 @@ export global Theme {
     out property <color> hover: dark ? #ffffff0b : #00000006;
     out property <color> pressed: dark ? #ffffff08 : #00000004;
     out property <color> danger: dark ? #f87171 : #b91c1c;
-    out property <color> warning: dark ? #f5b042 : #ce7a06;
+    out property <color> warning: dark ? #f5b042 : #9d5d00;
     out property <color> good: dark ? #4ade80 : #15803d;
     out property <color> scrim: dark ? #000000a0 : #00000060;
     // Second series in a graph (writes, sends): neutral, so it reads next to any accent.
-    out property <color> series2: dark ? #c8c8d0 : #55555e;
+    out property <color> series2: dark ? #c8c8c8 : #575757;
     out property <color> accent-soft: accent.with-alpha(dark ? 0.16 : 0.12);
+    // A selected row under the pointer, and pressed.
+    out property <color> accent-hover: accent.with-alpha(dark ? 0.22 : 0.17);
     out property <color> accent-fill: accent.with-alpha(dark ? 0.22 : 0.16);
 
     out property <duration> quick: motion ? 110ms : 0ms;

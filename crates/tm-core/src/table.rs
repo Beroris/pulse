@@ -584,6 +584,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sorting_by_name_turns_round_and_ties_go_by_pid() {
+        let procs = vec![p(10, 0, "b.exe", 0.0, 1), p(20, 0, "A.exe", 0.0, 1), p(30, 0, "a.exe", 0.0, 1), p(40, 0, "C.exe", 0.0, 1)];
+        let t = HashSet::new();
+        assert_eq!(pids(&build(&procs, &q(ViewMode::List, Column::Name, false, "", &t)), &procs), [20, 30, 10, 40]);
+        assert_eq!(pids(&build(&procs, &q(ViewMode::List, Column::Name, true, "", &t)), &procs), [40, 10, 20, 30]);
+        // Equal on the sorted value: names run A to Z whichever way it's sorted.
+        assert_eq!(pids(&build(&procs, &q(ViewMode::List, Column::Cpu, true, "", &t)), &procs), [20, 30, 10, 40]);
+    }
+
+    #[test]
     fn keep_order_holds_rows_still() {
         let mut procs = sample();
         let t = HashSet::new();

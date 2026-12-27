@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/tm-core", "crates/tm-app", "platforms/windows"]
 
 [workspace.package]
-version = "1.4.0"
+version = "1.4.1"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-only"
@@ -28,6 +28,8 @@ slint = { version = "=1.18.1", default-features = false, features = [
     "unstable-winit-030",
 ] }
 slint-build = "=1.18.1"
+# For drawing a whole window again (crates/tm-app/src/repaint.rs). Same version as slint, always.
+i-slint-core = { version = "=1.18.1", default-features = false }
 
 [profile.release]
 # Built for size. Nearly all of this code runs once a second at most, and the exe is mostly

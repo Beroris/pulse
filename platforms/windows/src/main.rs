@@ -18,6 +18,7 @@ mod icon;
 mod instance;
 mod meta;
 mod pdh;
+mod repaint;
 mod sampler;
 mod services;
 mod shell;
@@ -92,6 +93,11 @@ fn main() {
         instance::listen();
         Some(held)
     };
+
+    if !background {
+        // The window is on its way: don't queue behind whatever is keeping the PC busy.
+        shell::set_in_front(true);
+    }
 
     let platform = tm_app::Platform {
         sampler: Box::new(sampler::WinSampler::new()),
