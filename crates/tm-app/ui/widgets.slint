@@ -85,7 +85,9 @@ export component Button inherits Rectangle {
     accessible-action-default => { if enabled { clicked(); } }
     property <color> fill: kind == 1 ? Theme.solid : kind == 2 ? Theme.danger : kind == 3 ? transparent : Theme.control;
     property <color> ink: kind == 1 ? Theme.on-solid : kind == 2 ? (Theme.dark ? #1a0505 : #ffffff) : Theme.text;
-    // A grey fill with no edge. The filled ones fade a little under the pointer rather than lighten.
+    border-width: Theme.high-contrast && kind == 0 ? 1px : 0px;
+    border-color: Theme.text;
+    // A grey fill, with an edge only in high contrast. The filled ones fade a little under the pointer rather than lighten.
     background: !enabled ? (kind == 3 ? transparent : kind == 0 ? Theme.control : fill.with-alpha(0.5)) : kind == 3 ? (ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent) : kind == 0 ? (ta.pressed ? Theme.control-pressed : ta.has-hover ? Theme.control-hover : fill) : fill.with-alpha(ta.pressed ? 0.8 : ta.has-hover ? 0.9 : 1);
     opacity: enabled ? 1 : 0.45;
     animate background { duration: Theme.quick; easing: ease-out; }
@@ -353,6 +355,8 @@ export component Select inherits Rectangle {
     height: 32px;
     min-width: 140px;
     border-radius: Theme.radius-small;
+    border-width: Theme.high-contrast ? 1px : 0px;
+    border-color: Theme.text;
     background: ta.pressed ? Theme.control-pressed : ta.has-hover ? Theme.control-hover : Theme.control;
     animate background { duration: Theme.quick; easing: ease-out; }
     accessible-role: combobox;

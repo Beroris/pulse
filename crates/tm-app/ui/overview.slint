@@ -4,12 +4,14 @@ import { App } from "state.slint";
 import { CardData } from "types.slint";
 import { Icon, Graph, Meter, Button, KeyFocus, PageBar, Panel, StatusBar, Group, Divider } from "widgets.slint";
 
-// One reading: a grey fill straight on the panel, no edge.
+// One reading: a grey fill straight on the panel, with an edge only in high contrast.
 component MetricCard inherits Rectangle {
     in property <CardData> data;
     callback clicked;
     property <bool> clickable: data.key != "uptime" && data.key != "procs" && data.available;
     border-radius: Theme.radius;
+    border-width: Theme.high-contrast ? 1px : 0px;
+    border-color: Theme.text;
     background: !clickable || !ta.has-hover ? Theme.raised : ta.pressed ? Theme.control-pressed : Theme.control-hover;
     accessible-role: button;
     accessible-label: data.title + ": " + data.value + ". " + data.sub;
