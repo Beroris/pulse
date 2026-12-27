@@ -12,7 +12,9 @@ component MetricCard inherits Rectangle {
     border-radius: Theme.radius;
     border-width: Theme.high-contrast ? 1px : 0px;
     border-color: Theme.text;
-    background: !clickable || !ta.has-hover ? Theme.raised : ta.pressed ? Theme.control-pressed : Theme.control-hover;
+    // The pointer comes first: `clickable` reads the data, and an animated colour that reads the data
+    // starts its fade again at every refresh, on every card.
+    background: ta.has-hover && clickable ? (ta.pressed ? Theme.control-pressed : Theme.control-hover) : Theme.raised;
     accessible-role: button;
     accessible-label: data.title + ": " + data.value + ". " + data.sub;
     accessible-action-default => { if clickable { clicked(); } }
