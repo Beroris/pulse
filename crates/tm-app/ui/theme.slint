@@ -1,6 +1,8 @@
-// Colours, type and motion shared by every view. Surfaces follow Windows 11's own (Fluent): the
-// title bar and sidebar sit on the window base, the page on a slightly lighter layer, and the
-// accent is the Windows accent unless the user picks one. Amber and red only for warnings.
+// Colours, type and motion shared by every view. The window is one quiet grey: title bar, sidebar
+// and page bar. The page's content sits on a panel a shade off it, with a hairline round it. Fills
+// and lines are the text colour at a few percent, so they sit right on either grey. The accent
+// (Windows' own unless the user picks one) marks data, selected rows and where the keyboard is.
+// Controls are grey. Amber and red are only for warnings.
 
 export global Theme {
     in-out property <bool> dark: true;
@@ -11,56 +13,70 @@ export global Theme {
     in-out property <bool> motion: true;
     in-out property <bool> high-contrast: false;
 
-    // The page layer, over the window base.
-    out property <color> background: dark ? #171717 : #f9f9f9;
-    // The window base: title bar and sidebar (the main window's title bar is set to match).
-    out property <color> sidebar: dark ? #101010 : #f3f3f3;
-    out property <color> card: dark ? #1c1c1c : #ffffff;
-    // The thin outline round cards and the page layer.
-    out property <color> card-edge: dark ? #262626 : #e5e5e5;
-    // Insets inside cards, and the fill of quiet controls.
-    out property <color> raised: dark ? #252525 : #f3f3f3;
-    // Buttons and other standing controls.
-    out property <color> control: dark ? #232323 : #fefefe;
-    out property <color> control-hover: dark ? #2a2a2a : #f6f6f6;
-    out property <color> control-pressed: dark ? #202020 : #f3f3f3;
-    out property <color> control-edge: dark ? #ffffff14 : #0000001a;
-    out property <color> field: dark ? #1e1e1e : #fefefe;
-    out property <color> field-focus: dark ? #121212 : #ffffff;
-    out property <color> text: dark ? #ffffff : #1b1b1b;
-    out property <color> secondary: dark ? #c5c5c5 : #5d5d5d;
-    out property <color> tertiary: dark ? #9a9a9a : #6e6e6e;
-    out property <color> divider: dark ? #ffffff14 : #0000000f;
-    out property <color> edge: dark ? #ffffff1a : #00000017;
-    out property <color> selection: dark ? #ffffff12 : #0000000a;
-    out property <color> hover: dark ? #ffffff0b : #00000006;
-    out property <color> pressed: dark ? #ffffff08 : #00000004;
+    // The content panel.
+    out property <color> background: dark ? #202020 : #fcfcfc;
+    // The window's own grey: title bar, sidebar and page bar. The main window's title bar is set
+    // to match from code (`DARK_BG` and `LIGHT_BG` in ctrl.rs).
+    out property <color> sidebar: dark ? #181818 : #f1f1f1;
+    // Groups and cards on the panel.
+    out property <color> card: dark ? #272727 : #ffffff;
+    out property <color> card-edge: high-contrast ? text.with-alpha(0.6) : dark ? #ffffff14 : #00000017;
+    // Menus, lists, dialogs and notices, which float over everything.
+    out property <color> flyout: dark ? #292929 : #ffffff;
+    // Insets, and the track of a segmented control.
+    out property <color> raised: dark ? #ffffff0d : #0000000b;
+    // The chosen part of a segmented control, on its track.
+    out property <color> raised-on: dark ? #ffffff1a : #ffffff;
+    // Buttons and other standing controls: a grey fill and no edge.
+    out property <color> control: dark ? #ffffff12 : #0000000e;
+    out property <color> control-hover: dark ? #ffffff1c : #00000017;
+    out property <color> control-pressed: dark ? #ffffff16 : #0000001f;
+    out property <color> control-edge: high-contrast ? text : dark ? #ffffff14 : #0000001a;
+    // Where text is typed.
+    out property <color> field: dark ? #272727 : #ffffff;
+    out property <color> field-focus: dark ? #1c1c1c : #ffffff;
+    // Behind a graph.
+    out property <color> well: dark ? #ffffff08 : #00000006;
+    out property <color> text: dark ? #ececec : #1a1a1a;
+    out property <color> secondary: dark ? #b8b8b8 : #555555;
+    out property <color> tertiary: dark ? #9c9c9c : #666666;
+    out property <color> divider: high-contrast ? text.with-alpha(0.4) : dark ? #ffffff14 : #00000017;
+    out property <color> edge: high-contrast ? text : dark ? #ffffff24 : #00000026;
+    out property <color> selection: dark ? #ffffff18 : #00000018;
+    out property <color> hover: dark ? #ffffff0f : #0000000d;
+    out property <color> pressed: dark ? #ffffff16 : #00000014;
+    // The one filled button in a dialog, and a switch that is on: the text colour, not the accent.
+    out property <color> solid: text;
+    out property <color> on-solid: dark ? #181818 : #ffffff;
     out property <color> danger: dark ? #f87171 : #b91c1c;
     out property <color> warning: dark ? #f5b042 : #9d5d00;
     out property <color> good: dark ? #4ade80 : #15803d;
-    out property <color> scrim: dark ? #000000a0 : #00000060;
+    out property <color> scrim: dark ? #00000090 : #00000040;
     // Second series in a graph (writes, sends): neutral, so it reads next to any accent.
     out property <color> series2: dark ? #c8c8c8 : #575757;
-    out property <color> accent-soft: accent.with-alpha(dark ? 0.16 : 0.12);
+    out property <color> accent-soft: accent.with-alpha(dark ? 0.24 : 0.15);
     // A selected row under the pointer, and pressed.
-    out property <color> accent-hover: accent.with-alpha(dark ? 0.22 : 0.17);
-    out property <color> accent-fill: accent.with-alpha(dark ? 0.22 : 0.16);
+    out property <color> accent-hover: accent.with-alpha(dark ? 0.30 : 0.20);
+    out property <color> accent-fill: accent.with-alpha(dark ? 0.34 : 0.22);
 
-    out property <duration> quick: motion ? 110ms : 0ms;
-    out property <duration> calm: motion ? 220ms : 0ms;
+    out property <duration> quick: motion ? 130ms : 0ms;
+    out property <duration> calm: motion ? 200ms : 0ms;
 
     // Type scale. Geist's line boxes run a little tall, so stacked labels sit 2px tighter.
     out property <length> body: 13px;
     out property <length> small: 12px;
     out property <length> tiny: 11px;
     out property <length> heading: 15px;
-    out property <length> title: 22px;
+    out property <length> title: 17px;
     out property <length> figure: 26px;
 
-    // Corners a little rounder than Windows 11's own: 10px for cards, dialogs and flyouts, 6px for controls and list items.
+    // Corners: 10px for the panel, cards, dialogs and menus, 6px for controls and list items.
     out property <length> radius: 10px;
     out property <length> radius-small: 6px;
     out property <length> row: 32px;
+    // The strip over the panel with a page's name and controls, and the one under a table.
+    out property <length> bar: 52px;
+    out property <length> foot: 30px;
 
     // A meter's colour: the accent while there's room, amber when getting full, red near the end.
     public pure function meter(v: float) -> color {

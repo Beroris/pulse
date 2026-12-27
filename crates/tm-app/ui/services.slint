@@ -1,7 +1,7 @@
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { ServiceRow, ColumnData } from "types.slint";
-import { Icon, IconButton, Button, SearchBox, Segmented, Card, Badge, Select, Divider, RowFill, EmptyState } from "widgets.slint";
+import { Icon, IconButton, Button, SearchBox, Segmented, PageBar, Panel, SidePanel, StatusBar, Badge, Select, Divider, RowFill, EmptyState } from "widgets.slint";
 import { ListView, ScrollView, HeaderCell } from "table.slint";
 import { Menus, MenuEntry } from "menu.slint";
 
@@ -9,9 +9,11 @@ import { Menus, MenuEntry } from "menu.slint";
 component ServiceItem inherits Rectangle {
     in property <ServiceRow> data;
     in property <int> index;
-    in property <[ColumnData]> cols;
-    in property <length> fill-w;
-    property <length> w1: cols[1].width > 0 ? cols[1].width : fill-w;
+    in property <length> w0;
+    in property <length> w1;
+    in property <length> w2;
+    in property <length> w3;
+    in property <length> w4;
     height: 34px;
     RowFill { selected: root.data.selected; hovered: ta.has-hover; pressed: ta.pressed; }
     accessible-role: list-item;
@@ -37,27 +39,27 @@ component ServiceItem inherits Rectangle {
     HorizontalLayout {
         alignment: start;
         Rectangle {
-            width: root.cols[0].width;
-            Text { x: 12px; width: parent.width - 22px; text: root.data.name; color: Theme.secondary; font-size: Theme.small; vertical-alignment: center; overflow: elide; }
+            width: root.w0;
+            Text { x: 18px; width: parent.width - 28px; text: root.data.name; color: Theme.secondary; font-size: Theme.small; vertical-alignment: center; overflow: elide; }
         }
         Rectangle {
             width: root.w1;
             Text { x: 10px; width: parent.width - 20px; text: root.data.display; color: Theme.text; font-size: Theme.body; vertical-alignment: center; overflow: elide; }
         }
         HorizontalLayout {
-            width: root.cols[2].width;
+            width: root.w2;
             padding-left: 10px;
             padding-right: 10px;
             spacing: 6px;
             Rectangle { width: 7px; height: 7px; border-radius: 3.5px; y: (parent.height - self.height) / 2; background: root.data.running ? Theme.good : Theme.tertiary.with-alpha(0.5); }
             Text { text: root.data.status; color: root.data.running ? Theme.text : Theme.secondary; font-size: Theme.small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
         }
-        Rectangle {
-            width: root.cols[3].width;
+        if root.w3 > 0: Rectangle {
+            width: root.w3;
             Text { x: 10px; width: parent.width - 20px; text: root.data.start; color: Theme.secondary; font-size: Theme.small; vertical-alignment: center; overflow: elide; }
         }
-        Rectangle {
-            width: root.cols[4].width;
+        if root.w4 > 0: Rectangle {
+            width: root.w4;
             Text { x: 10px; width: parent.width - 20px; text: root.data.pid; color: Theme.secondary; font-size: Theme.small; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
         }
     }
@@ -65,23 +67,38 @@ component ServiceItem inherits Rectangle {
 
 export component ServicesPage inherits Rectangle {
     property <length> fixed: App.service-fixed-width;
-    property <length> fill-w: max(180px, lv.visible-width - fixed - 6px);
-    property <length> content-w: (App.service-columns[1].width > 0 ? App.service-columns[1].width : fill-w) + fixed;
+    property <length> room: lv.visible-width - 14px;
+    // Until a column is resized the columns fit the list, as when the details are open.
+    // With little room PID goes, then Startup type: the details show both.
+    property <bool> fitted: App.service-columns[1].width <= 0 && room < fixed + 180px;
+    property <length> w0: fitted ? clamp(room * 0.25, 120px, 190px) : App.service-columns[0].width;
+    property <length> w2: fitted ? 100px : App.service-columns[2].width;
+    property <length> w3: fitted ? (room < 520px ? 0px : 140px) : App.service-columns[3].width;
+    property <length> w4: fitted ? (room < 610px ? 0px : 66px) : App.service-columns[4].width;
+    property <length> w1: App.service-columns[1].width > 0 ? App.service-columns[1].width : max(150px, room - w0 - w2 - w3 - w4);
+    property <length> content-w: w0 + w1 + w2 + w3 + w4;
+    pure function col-w(i: int) -> length { return i == 0 ? w0 : i == 1 ? w1 : i == 2 ? w2 : i == 3 ? w3 : w4; }
+    // Before an edge moves, every column keeps the width it has on screen. Hidden ones
+    // come back at their usual width, and the list scrolls sideways.
+    function pin() {
+        if root.fitted {
+            let name = root.w0;
+            let display = root.w1;
+            let status = root.w2;
+            let start = root.w3;
+            let pid = root.w4;
+            App.service-resize-started(display);
+            App.service-resized(0, name);
+            App.service-resized(2, status);
+            if start > 0 { App.service-resized(3, start); }
+            if pid > 0 { App.service-resized(4, pid); }
+        } else {
+            App.service-resize-started(root.w1);
+        }
+    }
     VerticalLayout {
-        padding: 28px;
-        padding-top: 24px;
-        padding-bottom: 16px;
-        spacing: 14px;
-        HorizontalLayout {
-            spacing: 12px;
-            VerticalLayout {
-                alignment: center;
-                spacing: -2px;
-                min-width: 90px;
-                horizontal-stretch: 1;
-                Text { text: "Services"; color: Theme.text; font-size: Theme.title; font-weight: 600; overflow: elide; }
-                Text { text: App.services-summary; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
-            }
+        PageBar {
+            title: "Services";
             SearchBox {
                 min-width: 140px;
                 preferred-width: 240px;
@@ -93,6 +110,7 @@ export component ServicesPage inherits Rectangle {
             }
             Segmented {
                 y: (parent.height - self.height) / 2;
+                horizontal-stretch: 0;
                 label: "Show";
                 options: ["All", "Running", "Stopped"];
                 selected <=> App.services-filter;
@@ -101,6 +119,7 @@ export component ServicesPage inherits Rectangle {
             Select {
                 y: (parent.height - self.height) / 2;
                 width: 160px;
+                horizontal-stretch: 0;
                 label: "Startup type";
                 options: ["Any startup type", "Automatic", "Manual", "Disabled"];
                 selected <=> App.services-start-filter;
@@ -108,128 +127,132 @@ export component ServicesPage inherits Rectangle {
             }
             IconButton { icon: Icons.restart; tip: "Refresh"; y: (parent.height - self.height) / 2; clicked => { App.services-refresh(); } }
         }
-        HorizontalLayout {
-            spacing: 12px;
-            Card {
-                horizontal-stretch: 1;
-                clip: true;
-                // Right-click the header to put the columns back.
-                Rectangle {
-                    y: 0;
-                    height: 40px;
+        Panel {
+            VerticalLayout {
+                HorizontalLayout {
                     Rectangle {
-                        y: 0;
-                        height: 40px;
+                        horizontal-stretch: 1;
                         clip: true;
+                        // Right-click the header to put the columns back.
+                        Rectangle {
+                            y: 0;
+                            height: 34px;
+                            Rectangle {
+                                y: 0;
+                                height: 34px;
+                                clip: true;
+                                HorizontalLayout {
+                                    x: lv.content-x;
+                                    width: root.content-w;
+                                    alignment: start;
+                                    for c[i] in App.service-columns: HeaderCell {
+                                        visible: root.col-w(i) > 0;
+                                        width: root.col-w(i);
+                                        row-height: 34px;
+                                        pad-left: i == 0 ? 18px : 10px;
+                                        column: c;
+                                        clicked => { App.settle-focus(); App.service-sort(i); }
+                                        resize-started => { root.pin(); }
+                                        resized(w) => { App.service-resized(i, w); }
+                                        context(x, y) => { Menus.show([{ id: "service-reset-columns", title: "Reset column widths", icon: Icons.restart }], [], x, y); }
+                                    }
+                                }
+                                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
+                            }
+                        }
+                        lv := ListView {
+                            y: 34px;
+                            height: parent.height - 34px;
+                            content-width: max(self.visible-width, root.content-w);
+                            for r[i] in App.service-rows: ServiceItem { data: r; index: i; w0: root.w0; w1: root.w1; w2: root.w2; w3: root.w3; w4: root.w4; }
+                        }
+                        if App.services-loading && App.service-rows.length == 0: EmptyState { y: 34px; height: parent.height - 34px; icon: Icons.services; title: "Reading services…"; }
+                        if !App.services-loading && App.service-rows.length == 0: EmptyState {
+                            y: 34px;
+                            height: parent.height - 34px;
+                            icon: App.services-failed ? Icons.warning : Icons.search;
+                            title: App.services-failed ? "Windows didn’t give a list of services" : "Nothing matches";
+                            detail: App.services-failed ? "" : "No service fits this search and these filters.";
+                            action: App.services-failed ? "Try again" : "Show all";
+                            act => {
+                                // The button is about to go.
+                                App.settle-focus();
+                                if App.services-failed {
+                                    App.services-refresh();
+                                } else {
+                                    App.services-filter = 0;
+                                    App.services-start-filter = 0;
+                                    App.services-search = "";
+                                    App.services-search-edited("");
+                                    App.services-filter-changed(0);
+                                    App.services-start-filter-changed(0);
+                                }
+                            }
+                        }
+                    }
+                    if App.service-selected >= 0: SidePanel {
                         HorizontalLayout {
-                            x: lv.content-x;
-                            width: root.content-w;
-                            alignment: start;
-                            for c[i] in App.service-columns: HeaderCell {
-                                width: c.width > 0 ? c.width : root.fill-w;
-                                row-height: 40px;
-                                pad-left: i == 0 ? 12px : 10px;
-                                column: c;
-                                clicked => { App.settle-focus(); App.service-sort(i); }
-                                resize-started => { App.service-resize-started(root.fill-w); }
-                                resized(w) => { App.service-resized(i, w); }
-                                context(x, y) => { Menus.show([{ id: "service-reset-columns", title: "Reset column widths", icon: Icons.restart }], [], x, y); }
+                            VerticalLayout {
+                                spacing: -2px;
+                                horizontal-stretch: 1;
+                                Text { text: App.service-display; color: Theme.text; font-size: Theme.heading; font-weight: 600; wrap: word-wrap; }
+                                Text { text: App.service-name + " · " + App.service-status; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
+                            }
+                            IconButton { icon: Icons.close; tip: "Close"; clicked => { App.service-select(-1); App.settle-focus(); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button { text: "Start"; icon: Icons.play; enabled: !App.service-running && !App.service-busy; clicked => { App.service-start(); } }
+                            Button { text: "Stop"; icon: Icons.stop; enabled: App.service-running && App.service-can-stop && !App.service-busy; clicked => { App.service-stop(); } }
+                            Button { text: "Restart"; icon: Icons.restart; enabled: App.service-running && App.service-can-stop && !App.service-busy; clicked => { App.service-restart(); } }
+                        }
+                        if App.service-start-choosable: HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "Startup type"; color: Theme.secondary; font-size: Theme.small; vertical-alignment: center; }
+                            Select {
+                                horizontal-stretch: 1;
+                                label: "Startup type";
+                                options: ["Automatic", "Automatic (delayed)", "Manual", "Disabled"];
+                                selected <=> App.service-start-index;
+                                changed(i) => { App.service-set-start(i); }
                             }
                         }
-                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.divider; }
-                    }
-                }
-                lv := ListView {
-                    y: 40px;
-                    height: parent.height - 40px;
-                    content-width: max(self.visible-width, root.content-w);
-                    for r[i] in App.service-rows: ServiceItem { data: r; index: i; cols: App.service-columns; fill-w: root.fill-w; }
-                }
-                if App.services-loading && App.service-rows.length == 0: EmptyState { y: 40px; height: parent.height - 40px; icon: Icons.services; title: "Reading services…"; }
-                if !App.services-loading && App.service-rows.length == 0: EmptyState {
-                    y: 40px;
-                    height: parent.height - 40px;
-                    icon: App.services-failed ? Icons.warning : Icons.search;
-                    title: App.services-failed ? "Windows didn’t give a list of services" : "Nothing matches";
-                    detail: App.services-failed ? "" : "No service fits this search and these filters.";
-                    action: App.services-failed ? "Try again" : "Show all";
-                    act => {
-                        // The button is about to go.
-                        App.settle-focus();
-                        if App.services-failed {
-                            App.services-refresh();
-                        } else {
-                            App.services-filter = 0;
-                            App.services-start-filter = 0;
-                            App.services-search = "";
-                            App.services-search-edited("");
-                            App.services-filter-changed(0);
-                            App.services-start-filter-changed(0);
-                        }
-                    }
-                }
-            }
-            if App.service-selected >= 0: Card {
-                width: 360px;
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-                    HorizontalLayout {
-                        VerticalLayout {
-                            spacing: -2px;
-                            horizontal-stretch: 1;
-                            Text { text: App.service-display; color: Theme.text; font-size: Theme.heading; font-weight: 600; wrap: word-wrap; }
-                            Text { text: App.service-name + " · " + App.service-status; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
-                        }
-                        IconButton { icon: Icons.close; tip: "Close"; clicked => { App.service-select(-1); App.settle-focus(); } }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Button { text: "Start"; icon: Icons.play; enabled: !App.service-running && !App.service-busy; clicked => { App.service-start(); } }
-                        Button { text: "Stop"; icon: Icons.stop; enabled: App.service-running && App.service-can-stop && !App.service-busy; clicked => { App.service-stop(); } }
-                        Button { text: "Restart"; icon: Icons.restart; enabled: App.service-running && App.service-can-stop && !App.service-busy; clicked => { App.service-restart(); } }
-                    }
-                    if App.service-start-choosable: HorizontalLayout {
-                        spacing: 10px;
-                        Text { text: "Startup type"; color: Theme.secondary; font-size: Theme.small; vertical-alignment: center; }
-                        Select {
-                            horizontal-stretch: 1;
-                            label: "Startup type";
-                            options: ["Automatic", "Automatic (delayed)", "Manual", "Disabled"];
-                            selected <=> App.service-start-index;
-                            changed(i) => { App.service-set-start(i); }
-                        }
-                    }
-                    if App.service-warning != "": Rectangle {
-                        border-radius: Theme.radius-small;
-                        background: Theme.warning.with-alpha(0.12);
-                        min-height: wl.preferred-height;
-                        wl := HorizontalLayout {
-                            padding: 10px;
-                            spacing: 8px;
-                            Icon { d: Icons.warning; size: 15px; color: Theme.warning; }
-                            Text { text: App.service-warning; color: Theme.text; font-size: Theme.small; wrap: word-wrap; horizontal-stretch: 1; }
-                        }
-                    }
-                    Divider { }
-                    ScrollView {
-                        vertical-stretch: 1;
-                        content-width: self.visible-width;
-                        content-height: facts.preferred-height;
-                        facts := VerticalLayout {
-                            width: parent.visible-width;
-                            spacing: 12px;
-                            padding-right: 8px;
-                            if App.service-description != "": Text { text: App.service-description; color: Theme.secondary; font-size: Theme.small; wrap: word-wrap; }
-                            for f in App.service-facts: VerticalLayout {
-                                spacing: -1px;
-                                Text { text: f.label; color: Theme.tertiary; font-size: Theme.tiny; }
-                                Text { text: f.value; color: Theme.text; font-size: Theme.small; wrap: word-wrap; }
+                        if App.service-warning != "": Rectangle {
+                            border-radius: Theme.radius-small;
+                            background: Theme.warning.with-alpha(0.12);
+                            min-height: wl.preferred-height;
+                            wl := HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+                                Icon { d: Icons.warning; size: 15px; color: Theme.warning; }
+                                // In a column of its own, so every line of a long message shows.
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text { text: App.service-warning; color: Theme.text; font-size: Theme.small; wrap: word-wrap; }
+                                }
                             }
-                            if App.service-running: Button { text: "Go to process"; icon: Icons.processes; kind: 3; clicked => { App.service-go-to-process(); } }
+                        }
+                        Divider { }
+                        ScrollView {
+                            vertical-stretch: 1;
+                            content-width: self.visible-width;
+                            content-height: facts.preferred-height;
+                            facts := VerticalLayout {
+                                width: parent.visible-width;
+                                spacing: 12px;
+                                padding-right: 8px;
+                                if App.service-description != "": Text { text: App.service-description; color: Theme.secondary; font-size: Theme.small; wrap: word-wrap; }
+                                for f in App.service-facts: VerticalLayout {
+                                    spacing: -1px;
+                                    Text { text: f.label; color: Theme.tertiary; font-size: Theme.tiny; }
+                                    Text { text: f.value; color: Theme.text; font-size: Theme.small; wrap: word-wrap; }
+                                }
+                                if App.service-running: Button { text: "Go to process"; icon: Icons.processes; kind: 3; clicked => { App.service-go-to-process(); } }
+                            }
                         }
                     }
                 }
+                StatusBar { text: App.services-summary; }
             }
         }
     }

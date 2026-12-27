@@ -2,7 +2,7 @@ import { ScrollView } from "table.slint";
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { DeviceData, PerfGraph, StatData, Segment } from "types.slint";
-import { Icon, Card, Graph, Button, SectionTitle, Divider, KeyFocus } from "widgets.slint";
+import { Icon, Graph, Button, Divider, KeyFocus, PageBar, Panel } from "widgets.slint";
 
 component DeviceItem inherits Rectangle {
     in property <DeviceData> data;
@@ -10,12 +10,14 @@ component DeviceItem inherits Rectangle {
     callback clicked;
     height: 64px;
     border-radius: Theme.radius-small;
+    border-width: active && Theme.high-contrast ? 2px : 0px;
+    border-color: Theme.text;
     background: active ? Theme.selection : ta.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
     accessible-label: data.title + " " + data.value;
     accessible-item-selected: active;
     accessible-action-default => { clicked(); }
-    animate background { duration: Theme.quick; }
+    animate background { duration: Theme.quick; easing: ease-out; }
     HorizontalLayout {
         padding: 8px;
         spacing: 10px;
@@ -31,7 +33,7 @@ component DeviceItem inherits Rectangle {
             alignment: center;
             spacing: -2px;
             horizontal-stretch: 1;
-            Text { text: root.data.title; color: Theme.text; font-size: Theme.body; font-weight: 600; overflow: elide; }
+            Text { text: root.data.title; color: Theme.text; font-size: Theme.body; font-weight: 500; overflow: elide; }
             Text { text: root.data.sub; color: Theme.tertiary; font-size: Theme.tiny; overflow: elide; }
             Text { text: root.data.value; color: Theme.secondary; font-size: Theme.small; overflow: elide; }
         }
@@ -40,14 +42,30 @@ component DeviceItem inherits Rectangle {
     KeyFocus { activated => { root.clicked(); } }
 }
 
+// A line's colour and name.
+component Key inherits HorizontalLayout {
+    in property <color> ink;
+    in property <string> text;
+    horizontal-stretch: 0;
+    alignment: start;
+    spacing: 6px;
+    Rectangle { width: 10px; height: 3px; y: (parent.height - self.height) / 2; border-radius: 1.5px; background: root.ink; }
+    Text { text: root.text; color: Theme.tertiary; font-size: Theme.small; vertical-alignment: center; }
+}
+
 component GraphBlock inherits VerticalLayout {
     in property <PerfGraph> g;
     in property <length> graph-height;
-    spacing: 4px;
+    spacing: 6px;
     // Without this the title row stretches to fill the block and pushes the graph to its bottom.
     alignment: start;
     HorizontalLayout {
-        Text { text: root.g.title; color: Theme.secondary; font-size: Theme.small; overflow: elide; horizontal-stretch: 1; }
+        spacing: 14px;
+        Text { text: root.g.title; color: Theme.text; font-size: Theme.small; font-weight: 500; overflow: elide; horizontal-stretch: root.g.legend != "" ? 0 : 1; }
+        // What each line is, beside the title rather than under the graph.
+        if root.g.legend != "": Key { ink: Theme.accent; text: root.g.legend; }
+        if root.g.legend != "" && root.g.second: Key { ink: Theme.series2; text: root.g.legend2; }
+        if root.g.legend != "": Rectangle { horizontal-stretch: 1; }
         Text { text: root.g.right; color: Theme.tertiary; font-size: Theme.small; }
     }
     Graph {
@@ -56,194 +74,198 @@ component GraphBlock inherits VerticalLayout {
         data2: root.g.graph2;
         second: root.g.second;
     }
-    if root.g.legend != "": HorizontalLayout {
-        spacing: 14px;
-        HorizontalLayout {
-            spacing: 6px;
-            Rectangle { width: 10px; height: 3px; y: (parent.height - self.height) / 2; border-radius: 1.5px; background: Theme.accent; }
-            Text { text: root.g.legend; color: Theme.secondary; font-size: Theme.tiny; }
-        }
-        if root.g.second: HorizontalLayout {
-            spacing: 6px;
-            Rectangle { width: 10px; height: 3px; y: (parent.height - self.height) / 2; border-radius: 1.5px; background: Theme.series2; }
-            Text { text: root.g.legend2; color: Theme.secondary; font-size: Theme.tiny; }
-        }
-        Rectangle { horizontal-stretch: 1; }
-    }
 }
 
 export component PerformancePage inherits Rectangle {
-    property <length> gap: 12px;
-    HorizontalLayout {
-        padding: 28px;
-        padding-top: 24px;
-        spacing: 20px;
-        VerticalLayout {
-            width: 248px;
-            spacing: 12px;
-            Text { text: "Performance"; color: Theme.text; font-size: Theme.title; font-weight: 600; }
-            ScrollView {
-                content-width: self.visible-width;
-                content-height: list.preferred-height;
-                list := VerticalLayout {
-                    width: parent.visible-width;
-                    spacing: 2px;
-                    for d[i] in App.devices: DeviceItem {
-                        data: d;
-                        active: App.device == i;
-                        clicked => { App.device = i; App.device-selected(i); }
-                    }
-                }
+    property <length> gap: 16px;
+    VerticalLayout {
+        PageBar {
+            title: "Performance";
+            if App.perf-is-cpu: Button {
+                horizontal-stretch: 0;
+                y: (parent.height - self.height) / 2;
+                text: App.perf-per-core ? "Show overall" : "Show each processor";
+                clicked => { App.toggle-per-core(); }
             }
         }
-        Card {
-            horizontal-stretch: 1;
-            ScrollView {
-                content-width: self.visible-width;
-                content-height: detail.preferred-height;
-                detail := VerticalLayout {
-                    width: parent.visible-width;
-                    padding: 20px;
-                    spacing: 16px;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: -2px;
-                            horizontal-stretch: 1;
-                            Text { text: App.perf-title; color: Theme.text; font-size: Theme.title; font-weight: 600; overflow: elide; }
-                            Text { text: App.perf-subtitle; color: Theme.secondary; font-size: Theme.small; overflow: elide; }
-                        }
-                        if App.perf-is-cpu: Button {
-                            y: (parent.height - self.height) / 2;
-                            text: App.perf-per-core ? "Show overall" : "Show each processor";
-                            kind: 0;
-                            clicked => { App.toggle-per-core(); }
-                        }
-                    }
-                    // Per-processor grid for the CPU.
-                    if App.perf-is-cpu && App.perf-per-core: Rectangle {
-                        property <int> n: App.perf-cores.length;
-                        property <int> cols: n <= 4 ? n : n <= 8 ? 4 : n <= 16 ? (self.width > 700px ? 8 : 4) : 8;
-                        property <int> rows: ceil(n / max(1, cols));
-                        property <length> cw: (self.width - root.gap * (cols - 1)) / max(1, cols);
-                        property <length> ch: rows <= 2 ? 120px : rows <= 3 ? 90px : 66px;
-                        height: rows * (ch + 6px) - 6px;
-                        for g[i] in App.perf-cores: Graph {
-                            x: mod(i, parent.cols) * (parent.cw + root.gap);
-                            y: floor(i / parent.cols) * (parent.ch + 6px);
-                            width: parent.cw;
-                            height: parent.ch;
-                            data: g;
-                            line: 1.2px;
-                        }
-                    }
-                    // Graphs: big ones take the full width, the rest go two to a row.
-                    Rectangle {
-                        property <length> half: (self.width - root.gap) / 2;
-                        property <int> bigs: App.perf-is-cpu && App.perf-per-core ? 0 : 1;
-                        property <length> big-h: 220px;
-                        property <length> small-h: 110px;
-                        property <int> smalls: App.perf-graphs.length - (App.perf-graphs.length > 0 && App.perf-graphs[0].big ? 1 : 0);
-                        property <bool> has-big: App.perf-graphs.length > 0 && App.perf-graphs[0].big && !(App.perf-is-cpu && App.perf-per-core);
-                        property <length> block-big: big-h + 44px;
-                        property <length> block-small: small-h + 44px;
-                        height: (has-big ? block-big + root.gap : 0px) + ceil(smalls / 2) * (block-small + root.gap);
-                        for g[i] in App.perf-graphs: GraphBlock {
-                            property <int> k: i - (App.perf-graphs[0].big ? 1 : 0);
-                            visible: !(g.big && App.perf-is-cpu && App.perf-per-core);
-                            x: g.big ? 0px : mod(k, 2) * (parent.half + root.gap);
-                            y: g.big ? 0px : (parent.has-big ? parent.block-big + root.gap : 0px) + floor(k / 2) * (parent.block-small + root.gap);
-                            width: g.big ? parent.width : parent.half;
-                            height: g.big ? parent.block-big : parent.block-small;
-                            graph-height: g.big ? parent.big-h : parent.small-h;
-                            g: g;
-                        }
-                    }
-                    // Memory composition.
-                    if App.perf-segments.length > 0: VerticalLayout {
-                        spacing: 6px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: "Memory composition"; color: Theme.secondary; font-size: Theme.small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                            if App.perf-is-memory: Button {
-                                horizontal-stretch: 0;
-                                text: "Clear standby";
-                                icon: App.elevated ? "" : Icons.shield;
-                                kind: 3;
-                                tip: "Empties the standby list. Needs administrator rights.";
-                                clicked => { App.clear-standby(); }
-                            }
-                        }
-                        HorizontalLayout {
-                            height: 26px;
+        Panel {
+            HorizontalLayout {
+                // The devices, with a line between them and the one picked.
+                Rectangle {
+                    width: 256px;
+                    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.divider; }
+                    ScrollView {
+                        width: parent.width - 1px;
+                        x: 0;
+                        content-width: self.visible-width;
+                        content-height: list.preferred-height;
+                        list := VerticalLayout {
+                            width: parent.visible-width;
+                            padding: 8px;
                             spacing: 2px;
-                            for s in App.perf-segments: Rectangle {
-                                horizontal-stretch: max(0.0001, s.frac);
-                                min-width: s.frac > 0.002 ? 3px : 0px;
-                                border-radius: 4px;
-                                background: s.tone == 0 ? Theme.accent : s.tone == 1 ? Theme.accent.with-alpha(0.55) : s.tone == 2 ? Theme.accent.with-alpha(0.25) : Theme.divider;
-                                sta := TouchArea { }
-                                if sta.has-hover: Tooltip { Text { text: s.label + ": " + s.value + "\n" + s.tip; color: Theme.text; font-size: Theme.small; } }
+                            for d[i] in App.devices: DeviceItem {
+                                data: d;
+                                active: App.device == i;
+                                clicked => { App.device = i; App.device-selected(i); }
                             }
                         }
-                        HorizontalLayout {
-                            spacing: 16px;
-                            for s in App.perf-segments: HorizontalLayout {
-                                spacing: 6px;
-                                Rectangle {
-                                    width: 10px;
-                                    height: 10px;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: 3px;
-                                    background: s.tone == 0 ? Theme.accent : s.tone == 1 ? Theme.accent.with-alpha(0.55) : s.tone == 2 ? Theme.accent.with-alpha(0.25) : Theme.divider;
+                    }
+                }
+                ScrollView {
+                    horizontal-stretch: 1;
+                    content-width: self.visible-width;
+                    content-height: detail.preferred-height;
+                    detail := VerticalLayout {
+                        width: parent.visible-width;
+                        padding: 24px;
+                        padding-top: 18px;
+                        spacing: 18px;
+                        VerticalLayout {
+                            spacing: 0px;
+                            Text { text: App.perf-title; color: Theme.text; font-size: 20px; font-weight: 600; letter-spacing: -0.2px; overflow: elide; }
+                            Text { text: App.perf-subtitle; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
+                        }
+                        // Per-processor grid for the CPU.
+                        if App.perf-is-cpu && App.perf-per-core: Rectangle {
+                            property <int> n: App.perf-cores.length;
+                            property <int> cols: n <= 4 ? n : n <= 8 ? 4 : n <= 16 ? (self.width > 700px ? 8 : 4) : 8;
+                            property <int> rows: ceil(n / max(1, cols));
+                            property <length> cw: (self.width - 8px * (cols - 1)) / max(1, cols);
+                            property <length> ch: rows <= 2 ? 120px : rows <= 3 ? 90px : 66px;
+                            height: rows * (ch + 8px) - 8px;
+                            for g[i] in App.perf-cores: Graph {
+                                x: mod(i, parent.cols) * (parent.cw + 8px);
+                                y: floor(i / parent.cols) * (parent.ch + 8px);
+                                width: parent.cw;
+                                height: parent.ch;
+                                data: g;
+                                line: 1.2px;
+                            }
+                        }
+                        // Graphs: big ones take the full width, the rest go two to a row, or one alone across it.
+                        Rectangle {
+                            property <length> half: (self.width - root.gap) / 2;
+                            property <int> bigs: App.perf-is-cpu && App.perf-per-core ? 0 : 1;
+                            property <length> big-h: 220px;
+                            property <length> small-h: 110px;
+                            property <int> smalls: App.perf-graphs.length - (App.perf-graphs.length > 0 && App.perf-graphs[0].big ? 1 : 0);
+                            property <bool> has-big: App.perf-graphs.length > 0 && App.perf-graphs[0].big && !(App.perf-is-cpu && App.perf-per-core);
+                            property <length> block-big: big-h + 24px;
+                            property <length> block-small: small-h + 24px;
+                            height: (has-big ? block-big : 0px) + (has-big && smalls > 0 ? root.gap : 0px) + ceil(smalls / 2) * (block-small + root.gap) - (smalls > 0 ? root.gap : 0px);
+                            for g[i] in App.perf-graphs: GraphBlock {
+                                property <int> k: i - (App.perf-graphs[0].big ? 1 : 0);
+                                visible: !(g.big && App.perf-is-cpu && App.perf-per-core);
+                                x: g.big ? 0px : mod(k, 2) * (parent.half + root.gap);
+                                y: g.big ? 0px : (parent.has-big ? parent.block-big + root.gap : 0px) + floor(k / 2) * (parent.block-small + root.gap);
+                                width: g.big || parent.smalls == 1 ? parent.width : parent.half;
+                                height: g.big ? parent.block-big : parent.block-small;
+                                graph-height: g.big ? parent.big-h : parent.small-h;
+                                g: g;
+                            }
+                        }
+                        // Memory composition.
+                        if App.perf-segments.length > 0: VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "Memory composition"; color: Theme.text; font-size: Theme.small; font-weight: 500; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                if App.perf-is-memory: Button {
+                                    horizontal-stretch: 0;
+                                    text: "Clear standby";
+                                    icon: App.elevated ? "" : Icons.shield;
+                                    kind: 3;
+                                    tip: "Empties the standby list. Needs administrator rights.";
+                                    clicked => { App.clear-standby(); }
                                 }
-                                Text { text: s.label + " " + s.value; color: Theme.secondary; font-size: Theme.tiny; overflow: elide; }
                             }
-                            Rectangle { horizontal-stretch: 1; }
-                        }
-                    }
-                    Divider { }
-                    // Live figures, flowing in as many columns as fit.
-                    Rectangle {
-                        property <int> cols: max(2, floor((self.width + 16px) / (150px + 16px)));
-                        property <length> cw: (self.width - 16px * (cols - 1)) / cols;
-                        height: ceil(App.perf-live.length / cols) * 58px;
-                        for s[i] in App.perf-live: Rectangle {
-                            x: mod(i, parent.cols) * (parent.cw + 16px);
-                            y: floor(i / parent.cols) * 58px;
-                            width: parent.cw;
-                            height: 52px;
-                            VerticalLayout {
-                                alignment: start;
-                                spacing: 0px;
-                                Text { text: s.label; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
-                                Text { text: s.value; color: Theme.text; font-size: 20px; font-weight: 600; overflow: elide; }
+                            HorizontalLayout {
+                                height: 20px;
+                                spacing: 2px;
+                                for s in App.perf-segments: Rectangle {
+                                    horizontal-stretch: max(0.0001, s.frac);
+                                    min-width: s.frac > 0.002 ? 3px : 0px;
+                                    border-radius: 4px;
+                                    background: s.tone == 0 ? Theme.accent : s.tone == 1 ? Theme.accent.with-alpha(0.55) : s.tone == 2 ? Theme.accent.with-alpha(0.25) : Theme.divider;
+                                    sta := TouchArea { }
+                                    if sta.has-hover: Tooltip { Text { text: s.label + ": " + s.value + "\n" + s.tip; color: Theme.text; font-size: Theme.small; } }
+                                }
                             }
-                            lta := TouchArea { }
-                            if s.tip != "" && lta.has-hover: Tooltip { Text { text: s.tip; color: Theme.text; font-size: Theme.small; } }
+                            // What each part is: in one row, or in two when the figures wouldn't fit.
+                            Rectangle {
+                                property <int> cols: self.width < 500px ? 2 : 4;
+                                property <length> cw: min(150px, self.width / cols);
+                                height: ceil(App.perf-segments.length / cols) * 20px;
+                                for s[i] in App.perf-segments: HorizontalLayout {
+                                    x: mod(i, parent.cols) * parent.cw;
+                                    y: floor(i / parent.cols) * 20px;
+                                    width: parent.cw;
+                                    height: 20px;
+                                    padding-right: 8px;
+                                    spacing: 6px;
+                                    Rectangle {
+                                        width: 10px;
+                                        height: 10px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 3px;
+                                        background: s.tone == 0 ? Theme.accent : s.tone == 1 ? Theme.accent.with-alpha(0.55) : s.tone == 2 ? Theme.accent.with-alpha(0.25) : Theme.divider;
+                                    }
+                                    Text { text: s.label + " " + s.value; color: Theme.secondary; font-size: Theme.tiny; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                }
+                            }
                         }
-                    }
-                    // Static details.
-                    if App.perf-static.length > 0: Rectangle {
-                        property <int> cols: self.width > 640px ? 2 : 1;
-                        property <length> cw: (self.width - 24px * (cols - 1)) / cols;
-                        property <int> per-col: ceil(App.perf-static.length / cols);
-                        height: per-col * 26px;
-                        for s[i] in App.perf-static: HorizontalLayout {
-                            x: floor(i / parent.per-col) * (parent.cw + 24px);
-                            y: mod(i, parent.per-col) * 26px;
-                            width: parent.cw;
-                            height: 26px;
-                            spacing: 12px;
-                            Text { text: s.label; color: Theme.tertiary; font-size: Theme.small; width: 42%; overflow: elide; vertical-alignment: center; }
-                            Text { text: s.value; color: Theme.text; font-size: Theme.small; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                        // Live figures, flowing in as many columns as fit.
+                        Rectangle {
+                            property <int> cols: max(2, floor((self.width + 16px) / (176px + 16px)));
+                            property <length> cw: (self.width - 16px * (cols - 1)) / cols;
+                            height: ceil(App.perf-live.length / cols) * 58px;
+                            for s[i] in App.perf-live: Rectangle {
+                                x: mod(i, parent.cols) * (parent.cw + 16px);
+                                y: floor(i / parent.cols) * 58px;
+                                width: parent.cw;
+                                height: 52px;
+                                VerticalLayout {
+                                    alignment: start;
+                                    spacing: 0px;
+                                    Text { text: s.label; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
+                                    Text { text: s.value; color: Theme.text; font-size: 20px; font-weight: 500; overflow: elide; }
+                                }
+                                lta := TouchArea { }
+                                if s.tip != "" && lta.has-hover: Tooltip { Text { text: s.tip; color: Theme.text; font-size: Theme.small; } }
+                            }
                         }
-                    }
-                    if App.perf-note != "": HorizontalLayout {
-                        spacing: 8px;
-                        Icon { d: Icons.info; size: 14px; color: Theme.tertiary; y: 1px; }
-                        Text { text: App.perf-note; color: Theme.tertiary; font-size: Theme.small; wrap: word-wrap; horizontal-stretch: 1; }
+                        if App.perf-static.length > 0: Divider { }
+                        // Static details.
+                        if App.perf-static.length > 0: Rectangle {
+                            property <int> cols: self.width > 640px ? 2 : 1;
+                            property <length> cw: (self.width - 24px * (cols - 1)) / cols;
+                            property <int> per-col: ceil(App.perf-static.length / cols);
+                            height: per-col * 26px;
+                            for s[i] in App.perf-static: HorizontalLayout {
+                                x: floor(i / parent.per-col) * (parent.cw + 24px);
+                                y: mod(i, parent.per-col) * 26px;
+                                width: parent.cw;
+                                height: 26px;
+                                spacing: 12px;
+                                Text { text: s.label; color: Theme.tertiary; font-size: Theme.small; width: 42%; overflow: elide; vertical-alignment: center; }
+                                Text { text: s.value; color: Theme.text; font-size: Theme.small; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                            }
+                        }
+                        // Placed by hand: the text's own width gives its height, so no line is cut off.
+                        if App.perf-note != "": Rectangle {
+                            height: noted.preferred-height;
+                            Icon { x: 0; y: 1px; d: Icons.info; size: 14px; color: Theme.tertiary; }
+                            noted := Text {
+                                x: 22px;
+                                y: 0;
+                                width: detail.width - 48px - 22px;
+                                height: self.preferred-height;
+                                text: App.perf-note;
+                                color: Theme.tertiary;
+                                font-size: Theme.small;
+                                wrap: word-wrap;
+                            }
+                        }
                     }
                 }
             }

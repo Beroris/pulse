@@ -134,48 +134,50 @@ export component HeaderCell inherits Rectangle {
     in property <length> pad-left: 10px;
     in property <bool> resizable: true;
     in property <bool> sortable: true;
-    // Height of the header row.
-    in property <length> row-height: 44px;
+    // Height of the header row. A tall one has room for a total over the title.
+    in property <length> row-height: 46px;
+    property <bool> tall: row-height > 42px;
     callback clicked;
-    // The edge was grabbed; the table may need to fix other widths before this one changes.
+    // The edge starts to move; the table may need to fix other widths before this one changes.
     callback resize-started;
     callback resized(length);
     // Right-clicked, at this point in the window.
     callback context(length, length);
     height: row-height;
-    background: !root.sortable ? transparent : ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: column.title;
     VerticalLayout {
         padding-left: root.pad-left;
         padding-right: 10px;
-        alignment: center;
+        // Titles share a line whether or not a total stands over them.
+        padding-bottom: root.tall ? 5px : 0px;
+        alignment: root.tall ? end : center;
         spacing: -2px;
+        if root.column.sub != "": Text {
+            text: root.column.sub;
+            color: Theme.text;
+            font-size: Theme.body;
+            font-weight: 500;
+            horizontal-alignment: root.column.right ? right : left;
+            overflow: elide;
+        }
         HorizontalLayout {
             alignment: root.column.right ? end : start;
             spacing: 4px;
             Text {
                 text: root.column.title;
-                color: root.column.sort != 0 ? Theme.text : Theme.secondary;
+                color: root.column.sort != 0 || (root.sortable && ta.has-hover) ? Theme.text : Theme.tertiary;
                 font-size: Theme.small;
-                font-weight: root.column.sort != 0 ? 600 : 500;
+                font-weight: 500;
                 overflow: elide;
             }
             if root.column.sort != 0: Icon {
                 d: root.column.sort == 2 ? Icons.chevron-down : Icons.chevron-up;
                 size: 11px;
                 weight: 2px;
-                color: Theme.accent;
+                color: Theme.secondary;
                 y: (parent.height - self.height) / 2;
             }
-        }
-        if root.column.sub != "": Text {
-            text: root.column.sub;
-            color: Theme.text;
-            font-size: Theme.small;
-            font-weight: 600;
-            horizontal-alignment: root.column.right ? right : left;
-            overflow: elide;
         }
     }
     ta := TouchArea {
@@ -191,16 +193,31 @@ export component HeaderCell inherits Rectangle {
         // Inside the cell: the next cell is drawn on top and would take the pointer.
         x: parent.width - 9px;
         width: 9px;
-        Rectangle { x: 8px; width: 1px; height: 16px; background: rta.has-hover || rta.pressed ? Theme.accent : Theme.divider; }
+        // Seen only when the pointer is in the header cell, so the titles stand on their own.
+        Rectangle {
+            x: 8px;
+            y: root.tall ? parent.height - self.height - 7px : (parent.height - self.height) / 2;
+            width: 1px;
+            height: 14px;
+            background: rta.has-hover || rta.pressed ? Theme.accent : ta.has-hover ? Theme.edge : transparent;
+        }
         rta := TouchArea {
+            // A press alone changes nothing: only a real drag fixes the widths.
+            property <bool> dragging;
             mouse-cursor: col-resize;
             pointer-event(e) => {
-                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.resize-started(); }
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { self.dragging = false; }
             }
             // The handle moves with the edge, so the pointer's offset from where it was pressed is
             // how far the edge still has to go.
             moved => {
-                if self.pressed { root.resized(max(48px, root.width + self.mouse-x - self.pressed-x)); }
+                if !self.pressed { return; }
+                if !self.dragging {
+                    if self.mouse-x == self.pressed-x { return; }
+                    self.dragging = true;
+                    root.resize-started();
+                }
+                root.resized(max(48px, root.width + self.mouse-x - self.pressed-x));
             }
         }
     }

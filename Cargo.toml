@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/tm-core", "crates/tm-app", "platforms/windows"]
 
 [workspace.package]
-version = "1.4.1"
+version = "1.5.0"
 edition = "2024"
 rust-version = "1.88"
 license = "GPL-3.0-only"
@@ -59,6 +59,13 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.swash]
 opt-level = 3
+
+# For trying things out: far quicker to rebuild. Never measured, installed or released.
+[profile.fast]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true
 
 [profile.dev]
 opt-level = 1

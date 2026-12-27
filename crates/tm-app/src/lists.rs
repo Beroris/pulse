@@ -27,8 +27,8 @@ const fn col(key: &'static str, title: &'static str, width: f32) -> ColSpec {
 
 pub const STARTUP_COLS: [ColSpec; 4] = [
     ColSpec { stretch: true, ..col("name", "Name", 0.0) },
-    col("publisher", "Publisher", 190.0),
-    col("source", "Registered in", 210.0),
+    col("publisher", "Publisher", 170.0),
+    col("source", "Registered in", 190.0),
     col("status", "Status", 150.0),
 ];
 pub const STARTUP_SORT: &str = "name";

@@ -40,13 +40,13 @@ const SWATCHES: [Rgb; 8] = [
 ];
 /// In the order the compact monitor shows them, and Settings lists them.
 const METRICS: [Metric; 9] = [Metric::Fps, Metric::FpsLow, Metric::FrameTime, Metric::Cpu, Metric::Memory, Metric::Gpu, Metric::GpuMemory, Metric::Disk, Metric::Network];
-/// The window base behind the title bar and sidebar.
-const DARK_BG: Rgb = (0x10, 0x10, 0x10);
+/// The window's own grey, behind the title bar, sidebar and page bar: `Theme.sidebar`.
+const DARK_BG: Rgb = (0x18, 0x18, 0x18);
 /// The first look for a new version, a little after starting. Then a tick each hour looks once a day.
 const FIRST_UPDATE_CHECK: Duration = Duration::from_secs(8);
 const UPDATE_TICK: Duration = Duration::from_secs(60 * 60);
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
-const LIGHT_BG: Rgb = (0xf3, 0xf3, 0xf3);
+const LIGHT_BG: Rgb = (0xf1, 0xf1, 0xf1);
 
 thread_local! {
     static CTRL: RefCell<Option<Rc<Ctrl>>> = const { RefCell::new(None) };
