@@ -8,7 +8,7 @@ use tm_app::{Rgb, Shell};
 use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::core::BOOL;
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromRect};
@@ -94,9 +94,16 @@ impl Shell for WinShell {
     fn style_main(&self, window: &slint::Window, dark: bool, background: Rgb) {
         let Some(h) = hwnd(window) else { return };
         set_attr(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &BOOL::from(dark));
-        // The title bar takes the page colour, so the window reads as one surface (Windows 11).
-        set_attr(h, DWMWA_CAPTION_COLOR, &colorref(background));
-        set_attr(h, DWMWA_TEXT_COLOR, &colorref(if dark { (0xec, 0xec, 0xec) } else { (0x1a, 0x1a, 0x1a) }));
+        // The title bar takes the window's grey, so the window reads as one surface (Windows 11).
+        // With high contrast on, Windows paints the bar in its own colour whatever is asked for, so
+        // the title's colour has to be Windows' as well.
+        let (bar, title) = if self.high_contrast() {
+            (COLORREF(DWMWA_COLOR_DEFAULT), COLORREF(DWMWA_COLOR_DEFAULT))
+        } else {
+            (colorref(background), colorref(if dark { (0xec, 0xec, 0xec) } else { (0x1a, 0x1a, 0x1a) }))
+        };
+        set_attr(h, DWMWA_CAPTION_COLOR, &bar);
+        set_attr(h, DWMWA_TEXT_COLOR, &title);
     }
 
     fn style_compact(&self, window: &slint::Window, dark: bool) {
