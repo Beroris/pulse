@@ -18,8 +18,10 @@ component MetricCard inherits Rectangle {
     accessible-action-default => { if clickable { clicked(); } }
     animate background { duration: Theme.quick; }
     VerticalLayout {
-        padding: 16px;
-        padding-bottom: 12px;
+        padding: 14px;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-bottom: 10px;
         spacing: 2px;
         HorizontalLayout {
             spacing: 8px;
@@ -27,7 +29,6 @@ component MetricCard inherits Rectangle {
             Text { text: root.data.title; color: Theme.secondary; font-size: Theme.small; font-weight: 500; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
             if root.clickable: Icon { d: Icons.chevron-right; size: 14px; color: ta.has-hover ? Theme.secondary : Theme.tertiary; y: (parent.height - self.height) / 2; }
         }
-        Rectangle { height: 4px; }
         Text {
             text: root.data.available ? root.data.value : "Not available";
             color: root.data.available ? Theme.text : Theme.tertiary;
@@ -37,9 +38,11 @@ component MetricCard inherits Rectangle {
             overflow: elide;
         }
         Text { text: root.data.sub; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
-        Rectangle { vertical-stretch: 1; min-height: 6px; }
+        Rectangle { height: 2px; }
+        if root.data.graph.width <= 0: Rectangle { vertical-stretch: 1; }
         if root.data.graph.width > 0: Graph {
-            height: 44px;
+            vertical-stretch: 1;
+            min-height: 28px;
             data: root.data.graph;
             data2: root.data.graph2;
             second: root.data.second;
@@ -86,7 +89,7 @@ export component OverviewPage inherits Rectangle {
     property <length> edge: 20px;
     property <int> cols: max(1, floor((self.width - 2 * edge + gap) / (232px + gap)));
     property <length> card-w: (self.width - 2 * edge - gap * (cols - 1)) / cols;
-    property <length> card-h: 156px;
+    property <length> card-h: 132px;
     property <int> card-rows: ceil(App.cards.length / cols);
     VerticalLayout {
         PageBar { title: "Overview"; }
@@ -98,7 +101,7 @@ export component OverviewPage inherits Rectangle {
                     content := VerticalLayout {
                         width: root.width;
                         padding: root.edge;
-                        spacing: 24px;
+                        spacing: 20px;
                         Rectangle {
                             height: root.card-rows * (root.card-h + root.gap) - root.gap;
                             for c[i] in App.cards: MetricCard {

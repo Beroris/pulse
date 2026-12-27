@@ -9,9 +9,10 @@ import { Menus, MenuEntry } from "menu.slint";
 component StartupItem inherits Rectangle {
     in property <StartupRow> data;
     in property <int> index;
-    in property <[ColumnData]> cols;
-    in property <length> fill-w;
-    property <length> w0: cols[0].width > 0 ? cols[0].width : fill-w;
+    in property <length> w0;
+    in property <length> w1;
+    in property <length> w2;
+    in property <length> w3;
     height: 40px;
     RowFill { selected: root.data.selected; hovered: ta.has-hover; pressed: ta.pressed; }
     accessible-role: list-item;
@@ -49,15 +50,15 @@ component StartupItem inherits Rectangle {
             if root.data.missing: Badge { text: "File missing"; kind: 2; y: (parent.height - self.height) / 2; }
         }
         Rectangle {
-            width: root.cols[1].width;
+            width: root.w1;
             Text { x: 10px; width: parent.width - 20px; text: root.data.publisher != "" ? root.data.publisher : "Unknown"; color: root.data.publisher != "" ? Theme.secondary : Theme.tertiary; font-size: Theme.small; vertical-alignment: center; overflow: elide; }
         }
-        Rectangle {
-            width: root.cols[2].width;
+        if root.w2 > 0: Rectangle {
+            width: root.w2;
             Text { x: 10px; width: parent.width - 20px; text: root.data.source; color: Theme.secondary; font-size: Theme.small; vertical-alignment: center; overflow: elide; }
         }
         HorizontalLayout {
-            width: root.cols[3].width;
+            width: root.w3;
             padding-left: 10px;
             padding-right: 10px;
             spacing: 8px;
@@ -67,7 +68,8 @@ component StartupItem inherits Rectangle {
                 label: root.data.name;
                 toggled(on) => { App.startup-toggle(root.index, on); }
             }
-            Text { text: root.data.enabled ? "Enabled" : "Disabled"; color: root.data.enabled ? Theme.text : Theme.secondary; font-size: Theme.small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            // The switch alone says it when there is no room for the word.
+            if root.w3 >= 120px: Text { text: root.data.enabled ? "Enabled" : "Disabled"; color: root.data.enabled ? Theme.text : Theme.secondary; font-size: Theme.small; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
             if root.data.needs-admin: Icon { d: Icons.shield; size: 13px; color: Theme.tertiary; y: (parent.height - self.height) / 2; }
         }
     }
@@ -75,8 +77,34 @@ component StartupItem inherits Rectangle {
 
 export component StartupPage inherits Rectangle {
     property <length> fixed: App.startup-fixed-width;
-    property <length> fill-w: max(180px, lv.visible-width - fixed - 14px);
-    property <length> content-w: (App.startup-columns[0].width > 0 ? App.startup-columns[0].width : fill-w) + fixed;
+    property <length> room: lv.visible-width - 14px;
+    // Until a column is resized the columns fit the list, as when the details are open: Publisher
+    // and Registered in give way first. With very little room the switch stands without its word and
+    // Registered in goes, which the details show too.
+    property <bool> fitted: App.startup-columns[0].width <= 0 && room < fixed + 180px;
+    property <bool> tight: fitted && room < 540px;
+    property <length> w3: tight ? 80px : fitted ? 140px : App.startup-columns[3].width;
+    property <length> w1: tight ? clamp((room - w3) * 0.45, 100px, 170px) : fitted ? min(170px, (room - w3) * 0.32) : App.startup-columns[1].width;
+    property <length> w2: tight ? 0px : fitted ? min(190px, (room - w3) * 0.32) : App.startup-columns[2].width;
+    property <length> w0: App.startup-columns[0].width > 0 ? App.startup-columns[0].width : max(140px, room - w1 - w2 - w3);
+    property <length> content-w: w0 + w1 + w2 + w3;
+    pure function col-w(i: int) -> length { return i == 0 ? w0 : i == 1 ? w1 : i == 2 ? w2 : w3; }
+    // Before an edge moves, every column keeps the width it has on screen. A hidden Registered
+    // in comes back at its usual width, and the list scrolls sideways.
+    function pin() {
+        if root.fitted {
+            let name = root.w0;
+            let publisher = root.w1;
+            let source = root.w2;
+            let status = root.w3;
+            App.startup-resize-started(name);
+            App.startup-resized(1, publisher);
+            if source > 0 { App.startup-resized(2, source); }
+            App.startup-resized(3, status);
+        } else {
+            App.startup-resize-started(root.w0);
+        }
+    }
     VerticalLayout {
         PageBar {
             title: "Startup apps";
@@ -127,12 +155,13 @@ export component StartupPage inherits Rectangle {
                                     width: root.content-w;
                                     alignment: start;
                                     for c[i] in App.startup-columns: HeaderCell {
-                                        width: c.width > 0 ? c.width : root.fill-w;
+                                        visible: root.col-w(i) > 0;
+                                        width: root.col-w(i);
                                         row-height: 34px;
                                         pad-left: i == 0 ? 18px : 10px;
                                         column: c;
                                         clicked => { App.settle-focus(); App.startup-sort(i); }
-                                        resize-started => { App.startup-resize-started(root.fill-w); }
+                                        resize-started => { root.pin(); }
                                         resized(w) => { App.startup-resized(i, w); }
                                         context(x, y) => { Menus.show([{ id: "startup-reset-columns", title: "Reset column widths", icon: Icons.restart }], [], x, y); }
                                     }
@@ -144,7 +173,7 @@ export component StartupPage inherits Rectangle {
                             y: 34px;
                             height: parent.height - 34px;
                             content-width: max(self.visible-width, root.content-w);
-                            for r[i] in App.startup-rows: StartupItem { data: r; index: i; cols: App.startup-columns; fill-w: root.fill-w; }
+                            for r[i] in App.startup-rows: StartupItem { data: r; index: i; w0: root.w0; w1: root.w1; w2: root.w2; w3: root.w3; }
                         }
                         if App.startup-loading: EmptyState { y: 34px; height: parent.height - 34px; icon: Icons.startup; title: "Reading startup entries…"; }
                         if !App.startup-loading && App.startup-rows.length == 0: EmptyState {

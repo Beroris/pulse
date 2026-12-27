@@ -72,9 +72,9 @@ export component Sidebar inherits Rectangle {
     animate width { duration: Theme.calm; easing: ease-out; }
     VerticalLayout {
         padding: 8px;
-        // No mark or name here: the title bar already shows both. The first line is level with the
-        // page's name in the page bar.
-        padding-top: 9px;
+        // No mark or name here: the title bar already shows both. The first line's text stands on
+        // the same baseline as the page's name in the page bar.
+        padding-top: 10px;
         spacing: 2px;
         NavItem { slim: root.slim; icon: Icons.overview; label: "Overview"; index: 0; hint: "Ctrl+1"; }
         NavItem { slim: root.slim; icon: Icons.processes; label: "Processes"; index: 1; hint: "Ctrl+2"; }
