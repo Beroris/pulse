@@ -186,6 +186,8 @@ export component Toggle inherits Rectangle {
     accessible-checked: checked;
     accessible-label: label;
     accessible-action-default => { if enabled { checked = !checked; toggled(checked); } }
+    border-width: Theme.high-contrast && !checked ? 1px : 0px;
+    border-color: Theme.text;
     // A grey track when off, filled with the text colour when on.
     background: checked ? (tta.has-hover ? Theme.solid.with-alpha(0.9) : Theme.solid) : tta.has-hover ? Theme.text.with-alpha(0.3) : Theme.text.with-alpha(0.22);
     opacity: enabled ? 1 : 0.45;

@@ -20,7 +20,7 @@ export global Theme {
     out property <color> sidebar: dark ? #181818 : #f1f1f1;
     // Groups and cards on the panel.
     out property <color> card: dark ? #272727 : #ffffff;
-    out property <color> card-edge: dark ? #ffffff14 : #00000017;
+    out property <color> card-edge: high-contrast ? text.with-alpha(0.6) : dark ? #ffffff14 : #00000017;
     // Menus, lists, dialogs and notices, which float over everything.
     out property <color> flyout: dark ? #292929 : #ffffff;
     // Insets, and the track of a segmented control.
@@ -31,7 +31,7 @@ export global Theme {
     out property <color> control: dark ? #ffffff12 : #0000000e;
     out property <color> control-hover: dark ? #ffffff1c : #00000017;
     out property <color> control-pressed: dark ? #ffffff16 : #0000001f;
-    out property <color> control-edge: dark ? #ffffff14 : #0000001a;
+    out property <color> control-edge: high-contrast ? text : dark ? #ffffff14 : #0000001a;
     // Where text is typed.
     out property <color> field: dark ? #272727 : #ffffff;
     out property <color> field-focus: dark ? #1c1c1c : #ffffff;
@@ -40,8 +40,8 @@ export global Theme {
     out property <color> text: dark ? #ececec : #1a1a1a;
     out property <color> secondary: dark ? #b8b8b8 : #555555;
     out property <color> tertiary: dark ? #9c9c9c : #666666;
-    out property <color> divider: dark ? #ffffff14 : #00000017;
-    out property <color> edge: dark ? #ffffff24 : #00000026;
+    out property <color> divider: high-contrast ? text.with-alpha(0.4) : dark ? #ffffff14 : #00000017;
+    out property <color> edge: high-contrast ? text : dark ? #ffffff24 : #00000026;
     out property <color> selection: dark ? #ffffff18 : #00000018;
     out property <color> hover: dark ? #ffffff0f : #0000000d;
     out property <color> pressed: dark ? #ffffff16 : #00000014;

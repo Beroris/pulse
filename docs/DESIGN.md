@@ -6,7 +6,7 @@ Pulse belongs to a family of apps with Drift (a browser) and View (a file and ph
 
 - The window is one quiet, pure grey: title bar, side list and the strip of controls. The content sits on one panel a shade off it, with a rounded corner and a hairline. There are no cards inside cards.
 - Lines and grey fills are the text colour at a few percent, so they look right on either grey.
-- The selected line in a side list is a grey fill with text in weight 500. It isn't tinted and has no coloured mark beside it. With high contrast on, it also gets an outline in the text colour, and so do grey buttons, drop-downs and the Overview's readings.
+- The selected line in a side list is a grey fill with text in weight 500. It isn't tinted and has no coloured mark beside it. With high contrast on, it also gets an outline in the text colour, and so do grey buttons, drop-downs, switches that are off and the Overview's readings. Hairlines get stronger.
 - Buttons are a grey fill with no edge. A filled button, and a switch that is on, use the text colour.
 - The accent is rare. It shows selected rows in a table and where the keyboard is.
 - Dark text is #ececec rather than white. Small labels are dimmer, and weight 600 is kept for names of pages and dialogs.
