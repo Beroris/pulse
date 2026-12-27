@@ -160,6 +160,8 @@ export component StartupPage inherits Rectangle {
                                         row-height: 34px;
                                         pad-left: i == 0 ? 18px : 10px;
                                         column: c;
+                                        // Registered in would come back on its left and push it from under the pointer.
+                                        resizable: !(root.tight && i == 3);
                                         clicked => { App.settle-focus(); App.startup-sort(i); }
                                         resize-started => { root.pin(); }
                                         resized(w) => { App.startup-resized(i, w); }

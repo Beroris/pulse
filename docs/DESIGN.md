@@ -33,7 +33,7 @@ Pulse belongs to a family of apps with Drift (a browser) and View (a file and ph
 | Line under a table | 30px |
 | Corners: panel, cards, menus / controls and lines | 10px / 6px |
 
-A page is a `PageBar` over a `Panel`. A table fills its panel to the edges, with a `StatusBar` under it. Until someone resizes a column, the columns shrink to fit the list, so opening the details doesn't make it scroll sideways. Details open inside the panel behind a hairline, in a `SidePanel`. Settings and insights are a `Group`: a small dim heading over one card, with hairlines between its lines. Readings on the Overview are grey fills straight on the panel, with no edge.
+A page is a `PageBar` over a `Panel`. A table fills its panel to the edges, with a `StatusBar` under it. Until someone resizes a column, the columns shrink to fit the list, so opening the details doesn't make it scroll sideways. When that isn't enough, the columns that the details also show are hidden. Details open inside the panel behind a hairline, in a `SidePanel`. Settings and insights are a `Group`: a small dim heading over one card, with hairlines between its lines. Readings on the Overview are grey fills straight on the panel, with no edge.
 
 A dialog is one flat card. A tinted warning icon stands beside the title when the action can lose work, and the buttons are at the bottom right.
 

@@ -238,7 +238,7 @@ export component Segmented inherits Rectangle {
         for o[i] in root.options: Rectangle {
             border-radius: 4px;
             background: i == root.selected ? Theme.raised-on : ota.has-hover ? Theme.hover : transparent;
-            border-width: i == root.selected && !Theme.dark ? 1px : 0px;
+            border-width: i == root.selected && (!Theme.dark || Theme.high-contrast) ? 1px : 0px;
             border-color: Theme.control-edge;
             accessible-role: tab;
             accessible-label: o;

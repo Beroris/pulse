@@ -138,7 +138,7 @@ export component HeaderCell inherits Rectangle {
     in property <length> row-height: 46px;
     property <bool> tall: row-height > 42px;
     callback clicked;
-    // The edge was grabbed; the table may need to fix other widths before this one changes.
+    // The edge starts to move; the table may need to fix other widths before this one changes.
     callback resize-started;
     callback resized(length);
     // Right-clicked, at this point in the window.
@@ -202,14 +202,22 @@ export component HeaderCell inherits Rectangle {
             background: rta.has-hover || rta.pressed ? Theme.accent : ta.has-hover ? Theme.edge : transparent;
         }
         rta := TouchArea {
+            // A press alone changes nothing: only a real drag fixes the widths.
+            property <bool> dragging;
             mouse-cursor: col-resize;
             pointer-event(e) => {
-                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.resize-started(); }
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { self.dragging = false; }
             }
             // The handle moves with the edge, so the pointer's offset from where it was pressed is
             // how far the edge still has to go.
             moved => {
-                if self.pressed { root.resized(max(48px, root.width + self.mouse-x - self.pressed-x)); }
+                if !self.pressed { return; }
+                if !self.dragging {
+                    if self.mouse-x == self.pressed-x { return; }
+                    self.dragging = true;
+                    root.resize-started();
+                }
+                root.resized(max(48px, root.width + self.mouse-x - self.pressed-x));
             }
         }
     }

@@ -142,7 +142,7 @@ export component PerformancePage inherits Rectangle {
                                 line: 1.2px;
                             }
                         }
-                        // Graphs: big ones take the full width, the rest go two to a row.
+                        // Graphs: big ones take the full width, the rest go two to a row, or one alone across it.
                         Rectangle {
                             property <length> half: (self.width - root.gap) / 2;
                             property <int> bigs: App.perf-is-cpu && App.perf-per-core ? 0 : 1;
@@ -158,7 +158,7 @@ export component PerformancePage inherits Rectangle {
                                 visible: !(g.big && App.perf-is-cpu && App.perf-per-core);
                                 x: g.big ? 0px : mod(k, 2) * (parent.half + root.gap);
                                 y: g.big ? 0px : (parent.has-big ? parent.block-big + root.gap : 0px) + floor(k / 2) * (parent.block-small + root.gap);
-                                width: g.big ? parent.width : parent.half;
+                                width: g.big || parent.smalls == 1 ? parent.width : parent.half;
                                 height: g.big ? parent.block-big : parent.block-small;
                                 graph-height: g.big ? parent.big-h : parent.small-h;
                                 g: g;
