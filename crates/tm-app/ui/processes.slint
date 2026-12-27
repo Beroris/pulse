@@ -1,7 +1,7 @@
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { ProcRowData, ColumnData, StatData } from "types.slint";
-import { Icon, IconButton, Button, SearchBox, Segmented, PageBar, Panel, StatusBar, Badge, FocusRing, Divider, RowFill, EmptyState } from "widgets.slint";
+import { Icon, IconButton, Button, SearchBox, Segmented, PageBar, Panel, SidePanel, StatusBar, Badge, FocusRing, Divider, RowFill, EmptyState } from "widgets.slint";
 import { ListView, ScrollView, HeaderCell } from "table.slint";
 import { Menus, MenuEntry } from "menu.slint";
 
@@ -145,44 +145,38 @@ component ProcRow inherits Rectangle {
     }
 }
 
-component DetailsPanel inherits Rectangle {
-    width: 320px;
-    Rectangle { x: 0; width: 1px; background: Theme.divider; }
-    VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
-        HorizontalLayout {
+component DetailsPanel inherits SidePanel {
+    HorizontalLayout {
+        spacing: 10px;
+        if App.details-has-icon: Image { source: App.details-icon; width: 32px; height: 32px; image-rendering: smooth; y: (parent.height - self.height) / 2; }
+        VerticalLayout {
+            alignment: center;
+            spacing: -2px;
+            horizontal-stretch: 1;
+            Text { text: App.details-title; color: Theme.text; font-size: Theme.heading; font-weight: 600; overflow: elide; }
+            Text { text: App.details-subtitle; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
+        }
+        IconButton { icon: Icons.close; tip: "Close"; clicked => { App.close-details(); App.settle-focus(); } y: 0; }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        Button { text: "Open location"; icon: Icons.folder; enabled: App.selection-has-path; clicked => { App.open-location(); } }
+        Button { horizontal-stretch: 0; icon: Icons.copy; tip: "Copy details"; clicked => { App.copy(4); } }
+        Button { horizontal-stretch: 0; icon: Icons.info; tip: "File properties"; enabled: App.selection-has-path; clicked => { App.file-properties(); } }
+    }
+    Divider { }
+    ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: facts.preferred-height;
+        facts := VerticalLayout {
+            width: parent.visible-width;
             spacing: 10px;
-            if App.details-has-icon: Image { source: App.details-icon; width: 32px; height: 32px; image-rendering: smooth; y: (parent.height - self.height) / 2; }
-            VerticalLayout {
-                alignment: center;
-                spacing: -2px;
-                horizontal-stretch: 1;
-                Text { text: App.details-title; color: Theme.text; font-size: Theme.heading; font-weight: 600; overflow: elide; }
-                Text { text: App.details-subtitle; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
-            }
-            IconButton { icon: Icons.close; tip: "Close"; clicked => { App.close-details(); App.settle-focus(); } y: 0; }
-        }
-        HorizontalLayout {
-            spacing: 6px;
-            Button { text: "Open location"; icon: Icons.folder; enabled: App.selection-has-path; clicked => { App.open-location(); } }
-            Button { horizontal-stretch: 0; icon: Icons.copy; tip: "Copy details"; clicked => { App.copy(4); } }
-            Button { horizontal-stretch: 0; icon: Icons.info; tip: "File properties"; enabled: App.selection-has-path; clicked => { App.file-properties(); } }
-        }
-        Divider { }
-        ScrollView {
-            vertical-stretch: 1;
-            content-width: self.visible-width;
-            content-height: facts.preferred-height;
-            facts := VerticalLayout {
-                width: parent.visible-width;
-                spacing: 10px;
-                padding-right: 8px;
-                for d in App.details: VerticalLayout {
-                    spacing: -1px;
-                    Text { text: d.label; color: Theme.tertiary; font-size: Theme.tiny; font-weight: 500; }
-                    Text { text: d.value; color: Theme.text; font-size: Theme.small; wrap: word-wrap; }
-                }
+            padding-right: 8px;
+            for d in App.details: VerticalLayout {
+                spacing: -1px;
+                Text { text: d.label; color: Theme.tertiary; font-size: Theme.tiny; font-weight: 500; }
+                Text { text: d.value; color: Theme.text; font-size: Theme.small; wrap: word-wrap; }
             }
         }
     }

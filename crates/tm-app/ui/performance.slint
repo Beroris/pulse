@@ -10,6 +10,8 @@ component DeviceItem inherits Rectangle {
     callback clicked;
     height: 64px;
     border-radius: Theme.radius-small;
+    border-width: active && Theme.high-contrast ? 2px : 0px;
+    border-color: Theme.text;
     background: active ? Theme.selection : ta.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
     accessible-label: data.title + " " + data.value;

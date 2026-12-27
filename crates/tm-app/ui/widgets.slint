@@ -56,6 +56,8 @@ export component RowFill inherits Rectangle {
         width: parent.width - 12px;
         height: parent.height - 2px;
         border-radius: Theme.radius-small;
+        border-width: root.selected && Theme.high-contrast ? 1px : 0px;
+        border-color: Theme.text;
         background: root.selected ? (root.hovered && !root.pressed ? Theme.accent-hover : Theme.accent-soft) : root.pressed ? Theme.pressed : root.hovered ? Theme.hover : transparent;
     }
 }
@@ -452,8 +454,6 @@ export component PageBar inherits Rectangle {
             font-weight: 600;
             letter-spacing: -0.2px;
             vertical-alignment: center;
-            overflow: elide;
-            min-width: 96px;
             horizontal-stretch: 1;
         }
         @children
@@ -473,6 +473,36 @@ export component Panel inherits Rectangle {
         border-color: Theme.card-edge;
     }
     @children
+}
+
+// Details of the selected row, at the right end of the panel behind a hairline.
+export component SidePanel inherits Rectangle {
+    width: 320px;
+    Rectangle { x: 0; width: 1px; background: Theme.divider; }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        @children
+    }
+}
+
+// A small dim heading over one card of lines. A `Divider` goes between the lines.
+export component Group inherits VerticalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: 8px;
+    HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        spacing: 12px;
+        Text { text: root.title; color: Theme.tertiary; font-size: Theme.small; font-weight: 500; horizontal-stretch: 1; }
+        if root.note != "": Text { text: root.note; color: Theme.tertiary; font-size: Theme.small; }
+    }
+    Card {
+        VerticalLayout {
+            @children
+        }
+    }
 }
 
 // The line under a table: what it holds, and what is selected.
@@ -592,17 +622,11 @@ export component Label inherits Text {
     vertical-alignment: center;
 }
 
-export component SectionTitle inherits Text {
-    color: Theme.text;
-    font-size: Theme.heading;
-    font-weight: 600;
-}
-
 // A settings line: what it is, a sentence about it, and its control on the right.
 export component SettingRow inherits Rectangle {
     in property <string> title;
     in property <string> description;
-    min-height: 56px;
+    min-height: 52px;
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
@@ -657,7 +681,7 @@ export component EmptyState inherits Rectangle {
             height: 34px;
             Icon { y: 0; d: root.icon; size: 24px; weight: 1.4px; color: Theme.tertiary; }
         }
-        Text { text: root.title; color: Theme.text; font-size: Theme.body; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
+        Text { text: root.title; color: Theme.text; font-size: Theme.body; font-weight: 500; horizontal-alignment: center; wrap: word-wrap; }
         if root.detail != "": Text { text: root.detail; color: Theme.tertiary; font-size: Theme.small; horizontal-alignment: center; wrap: word-wrap; }
         if root.action != "": HorizontalLayout {
             alignment: center;

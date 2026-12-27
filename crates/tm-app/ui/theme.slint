@@ -1,7 +1,7 @@
 // Colours, type and motion shared by every view. The window is one quiet grey: title bar, sidebar
 // and page bar. The page's content sits on a panel a shade off it, with a hairline round it. Fills
 // and lines are the text colour at a few percent, so they sit right on either grey. The accent
-// (Windows' own unless the user picks one) marks data, the selected row and where the keyboard is.
+// (Windows' own unless the user picks one) marks data, selected rows and where the keyboard is.
 // Controls are grey. Amber and red are only for warnings.
 
 export global Theme {
@@ -42,7 +42,7 @@ export global Theme {
     out property <color> tertiary: dark ? #9c9c9c : #666666;
     out property <color> divider: dark ? #ffffff14 : #00000017;
     out property <color> edge: dark ? #ffffff24 : #00000026;
-    out property <color> selection: dark ? #ffffff18 : #00000014;
+    out property <color> selection: dark ? #ffffff18 : #00000018;
     out property <color> hover: dark ? #ffffff0f : #0000000d;
     out property <color> pressed: dark ? #ffffff16 : #00000014;
     // The one filled button in a dialog, and a switch that is on: the text colour, not the accent.

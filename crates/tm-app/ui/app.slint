@@ -86,18 +86,6 @@ export component MainWindow inherits Window {
             Sidebar { narrow: root.narrow; }
             Rectangle {
                 horizontal-stretch: 1;
-                // The panel, for the pages that don't bring a page bar and a panel of their own.
-                Rectangle {
-                    visible: App.page != 1 && App.page != 2;
-                    x: 0;
-                    y: 0;
-                    width: parent.width + 2px;
-                    height: parent.height + 2px;
-                    background: Theme.background;
-                    border-top-left-radius: Theme.radius;
-                    border-width: 1px;
-                    border-color: Theme.card-edge;
-                }
                 if App.page == 0: OverviewPage { }
                 processes := ProcessesPage { visible: App.page == 1; }
                 if App.page == 2: PerformancePage { }
@@ -194,50 +182,59 @@ export component MainWindow inherits Window {
                 y: max(20px, (root.height - self.height) / 2 - 20px);
                 width: min(root.width - 60px, 460px);
                 height: dl.preferred-height;
-                clip: true;
                 background: Theme.flyout;
                 drop-shadow-blur: 30px;
                 drop-shadow-color: #00000070;
                 border-width: 1px;
                 border-color: Theme.edge;
-                // Laid out like Windows' own dialogs: the question on top, the buttons on a band below,
-                // sharing its width.
                 dl := VerticalLayout {
-                    VerticalLayout {
-                        padding: 24px;
-                        padding-bottom: 22px;
-                        spacing: 12px;
-                        Text { text: App.dialog-title; color: Theme.text; font-size: 18px; font-weight: 600; wrap: word-wrap; }
-                        if App.dialog-body != "": Text { text: App.dialog-body; color: Theme.secondary; font-size: Theme.body; wrap: word-wrap; }
-                        if App.dialog-lines.length > 0: Rectangle {
-                            border-radius: Theme.radius-small;
-                            background: Theme.raised;
-                            height: lines.preferred-height;
-                            lines := VerticalLayout {
-                                padding: 10px;
-                                spacing: 2px;
-                                for l in App.dialog-lines: Text { text: l; color: Theme.text; font-size: Theme.small; overflow: elide; }
+                    padding: 20px;
+                    spacing: 16px;
+                    HorizontalLayout {
+                        spacing: 14px;
+                        if App.dialog-danger: VerticalLayout {
+                            alignment: start;
+                            Rectangle {
+                                width: 36px;
+                                height: 36px;
+                                border-radius: 18px;
+                                background: Theme.danger.with-alpha(Theme.dark ? 0.16 : 0.10);
+                                Icon { d: Icons.warning; size: 18px; color: Theme.danger; }
                             }
+                        }
+                        VerticalLayout {
+                            // Level with the icon's middle when there is only a title.
+                            alignment: App.dialog-body == "" ? center : start;
+                            horizontal-stretch: 1;
+                            spacing: 4px;
+                            Text { text: App.dialog-title; color: Theme.text; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+                            if App.dialog-body != "": Text { text: App.dialog-body; color: Theme.secondary; font-size: Theme.body; wrap: word-wrap; }
                         }
                     }
-                    Rectangle {
-                        background: Theme.sidebar;
-                        height: foot.preferred-height;
-                        Rectangle { y: 0; height: 1px; background: Theme.card-edge; }
-                        foot := HorizontalLayout {
-                            padding: 24px;
-                            padding-top: 20px;
-                            padding-bottom: 20px;
-                            spacing: 8px;
-                            confirm := Button {
-                                horizontal-stretch: 1;
-                                text: App.dialog-confirm;
-                                icon: App.dialog-shield ? Icons.shield : "";
-                                kind: App.dialog-danger ? 2 : 1;
-                                clicked => { App.dialog-confirmed(); }
-                            }
-                            cancel := Button { horizontal-stretch: 1; text: App.dialog-cancel; clicked => { App.dialog-cancelled(); } }
+                    if App.dialog-lines.length > 0: Rectangle {
+                        border-radius: Theme.radius-small;
+                        background: Theme.raised;
+                        height: lines.preferred-height;
+                        lines := VerticalLayout {
+                            padding: 10px;
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 2px;
+                            for l in App.dialog-lines: Text { text: l; color: Theme.text; font-size: Theme.small; overflow: elide; }
                         }
+                    }
+                    HorizontalLayout {
+                        padding-top: 4px;
+                        spacing: 8px;
+                        alignment: end;
+                        confirm := Button {
+                            min-width: 88px;
+                            text: App.dialog-confirm;
+                            icon: App.dialog-shield ? Icons.shield : "";
+                            kind: App.dialog-danger ? 2 : 1;
+                            clicked => { App.dialog-confirmed(); }
+                        }
+                        cancel := Button { min-width: 88px; text: App.dialog-cancel; clicked => { App.dialog-cancelled(); } }
                     }
                 }
             }

@@ -2,13 +2,15 @@ import { ScrollView } from "table.slint";
 import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { CardData } from "types.slint";
-import { Icon, Card, Graph, Meter, Button, SectionTitle, KeyFocus } from "widgets.slint";
+import { Icon, Graph, Meter, Button, KeyFocus, PageBar, Panel, StatusBar, Group, Divider } from "widgets.slint";
 
-component MetricCard inherits Card {
+// One reading: a grey fill straight on the panel, no edge.
+component MetricCard inherits Rectangle {
     in property <CardData> data;
     callback clicked;
     property <bool> clickable: data.key != "uptime" && data.key != "procs" && data.available;
-    background: ta.has-hover && clickable ? Theme.card.mix(Theme.text, 0.96) : Theme.card;
+    border-radius: Theme.radius;
+    background: !clickable || !ta.has-hover ? Theme.raised : ta.pressed ? Theme.control-pressed : Theme.control-hover;
     accessible-role: button;
     accessible-label: data.title + ": " + data.value + ". " + data.sub;
     accessible-action-default => { if clickable { clicked(); } }
@@ -28,7 +30,8 @@ component MetricCard inherits Card {
             text: root.data.available ? root.data.value : "Not available";
             color: root.data.available ? Theme.text : Theme.tertiary;
             font-size: root.data.available ? Theme.figure : Theme.heading;
-            font-weight: 600;
+            font-weight: 500;
+            letter-spacing: root.data.available ? -0.4px : 0px;
             overflow: elide;
         }
         Text { text: root.data.sub; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
@@ -58,85 +61,78 @@ component InsightItem inherits Rectangle {
     in property <int> severity;
     callback act;
     min-height: lay.preferred-height;
-    border-radius: Theme.radius-small;
-    background: Theme.raised;
     lay := HorizontalLayout {
         padding: 12px;
+        padding-left: 16px;
         spacing: 12px;
-        Rectangle {
-            width: 28px;
-            height: 28px;
-            border-radius: 14px;
-            background: (root.severity == 1 ? Theme.warning : Theme.accent).with-alpha(0.16);
-            Icon { d: root.severity == 1 ? Icons.warning : Icons.info; size: 15px; color: root.severity == 1 ? Theme.warning : Theme.accent; }
-        }
+        Icon { d: root.severity == 1 ? Icons.warning : Icons.info; size: 16px; color: root.severity == 1 ? Theme.warning : Theme.secondary; y: (parent.height - self.height) / 2; }
         VerticalLayout {
-            spacing: 1px;
+            alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.title; color: Theme.text; font-size: Theme.body; font-weight: 600; wrap: word-wrap; }
+            Text { text: root.title; color: Theme.text; font-size: Theme.body; font-weight: 500; wrap: word-wrap; }
             Text { text: root.detail; color: Theme.secondary; font-size: Theme.small; wrap: word-wrap; }
         }
         if root.action != "": VerticalLayout {
             alignment: center;
-            Button { text: root.action; kind: 3; clicked => { root.act(); } }
+            Button { text: root.action; clicked => { root.act(); } }
         }
     }
 }
 
 export component OverviewPage inherits Rectangle {
-    property <length> gap: 12px;
-    property <int> cols: max(1, floor((self.width - 56px + gap) / (232px + gap)));
-    property <length> card-w: (self.width - 56px - gap * (cols - 1)) / cols;
+    property <length> gap: 10px;
+    property <length> edge: 20px;
+    property <int> cols: max(1, floor((self.width - 2 * edge + gap) / (232px + gap)));
+    property <length> card-w: (self.width - 2 * edge - gap * (cols - 1)) / cols;
     property <length> card-h: 156px;
     property <int> card-rows: ceil(App.cards.length / cols);
-    ScrollView {
-        content-width: self.visible-width;
-        content-height: content.preferred-height;
-        content := VerticalLayout {
-            width: root.width;
-            padding: 28px;
-            padding-top: 24px;
-            spacing: 18px;
+    VerticalLayout {
+        PageBar { title: "Overview"; }
+        Panel {
             VerticalLayout {
-                spacing: -2px;
-                Text { text: "Overview"; color: Theme.text; font-size: Theme.title; font-weight: 600; }
-                Text { text: App.machine; color: Theme.tertiary; font-size: Theme.small; overflow: elide; }
-            }
-            Rectangle {
-                height: root.card-rows * (root.card-h + root.gap) - root.gap;
-                for c[i] in App.cards: MetricCard {
-                    x: mod(i, root.cols) * (root.card-w + root.gap);
-                    y: floor(i / root.cols) * (root.card-h + root.gap);
-                    width: root.card-w;
-                    height: root.card-h;
-                    data: c;
-                    clicked => { App.card-clicked(c.key); }
+                ScrollView {
+                    content-width: self.visible-width;
+                    content-height: content.preferred-height;
+                    content := VerticalLayout {
+                        width: root.width;
+                        padding: root.edge;
+                        spacing: 24px;
+                        Rectangle {
+                            height: root.card-rows * (root.card-h + root.gap) - root.gap;
+                            for c[i] in App.cards: MetricCard {
+                                x: mod(i, root.cols) * (root.card-w + root.gap);
+                                y: floor(i / root.cols) * (root.card-h + root.gap);
+                                width: root.card-w;
+                                height: root.card-h;
+                                data: c;
+                                clicked => { App.card-clicked(c.key); }
+                            }
+                        }
+                        Group {
+                            title: "Insights";
+                            note: App.insights.length == 0 ? "" : App.insights.length + (App.insights.length == 1 ? " item" : " items");
+                            if App.insights.length == 0: HorizontalLayout {
+                                padding: 14px;
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 12px;
+                                Icon { d: Icons.check; color: Theme.good; size: 16px; y: (parent.height - self.height) / 2; }
+                                Text { text: App.overview-note; color: Theme.secondary; font-size: Theme.body; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                            }
+                            for n[i] in App.insights: VerticalLayout {
+                                if i > 0: Divider { }
+                                InsightItem {
+                                    title: n.title;
+                                    detail: n.detail;
+                                    action: n.action;
+                                    severity: n.severity;
+                                    act => { App.insight-action(n.id); }
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-            Card {
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 10px;
-                    HorizontalLayout {
-                        SectionTitle { text: "Insights"; }
-                        Rectangle { horizontal-stretch: 1; }
-                        Text { text: App.insights.length == 0 ? "" : App.insights.length + (App.insights.length == 1 ? " item" : " items"); color: Theme.tertiary; font-size: Theme.small; vertical-alignment: center; }
-                    }
-                    if App.insights.length == 0: HorizontalLayout {
-                        spacing: 10px;
-                        padding-top: 2px;
-                        padding-bottom: 4px;
-                        Icon { d: Icons.check; color: Theme.good; size: 16px; y: (parent.height - self.height) / 2; }
-                        Text { text: App.overview-note; color: Theme.secondary; font-size: Theme.body; wrap: word-wrap; vertical-alignment: center; }
-                    }
-                    for n in App.insights: InsightItem {
-                        title: n.title;
-                        detail: n.detail;
-                        action: n.action;
-                        severity: n.severity;
-                        act => { App.insight-action(n.id); }
-                    }
-                }
+                StatusBar { text: App.machine; }
             }
         }
     }

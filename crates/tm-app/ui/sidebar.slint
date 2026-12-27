@@ -2,8 +2,8 @@ import { Theme, Icons } from "theme.slint";
 import { App } from "state.slint";
 import { Icon, IconButton, KeyFocus } from "widgets.slint";
 
-// One line of the sidebar: icon, label, and a quiet grey fill on the current page. The accent mark
-// beside it is the sidebar's, so that it can move from one line to the next. `index` -1 is an action rather than a page.
+// One line of the sidebar: icon, label, and a grey fill on the current page. With high contrast on,
+// the fill gets an outline too. `index` -1 is an action rather than a page.
 component NavItem inherits Rectangle {
     in property <string> icon;
     in property <string> label;
@@ -16,6 +16,8 @@ component NavItem inherits Rectangle {
     property <bool> active: index >= 0 && App.page == index;
     height: 34px;
     border-radius: Theme.radius-small;
+    border-width: active && Theme.high-contrast ? 2px : 0px;
+    border-color: Theme.text;
     background: active ? Theme.selection : ta.pressed ? Theme.pressed : ta.has-hover ? Theme.hover : transparent;
     accessible-role: tab;
     accessible-label: label;
@@ -112,7 +114,7 @@ export component Sidebar inherits Rectangle {
         }
         // The collapse button sits at the end of the Settings line rather than on a line of its
         // own; the narrow sidebar has no room beside the icon, so there it goes underneath.
-        settings-line := Rectangle {
+        Rectangle {
             height: 34px;
             NavItem { slim: root.slim; icon: Icons.settings; label: "Settings"; index: 5; hint: "Ctrl+,"; }
             // Not until the sidebar has opened most of the way: while it is still narrow the
@@ -133,18 +135,5 @@ export component Sidebar inherits Rectangle {
                 clicked => { App.toggle-sidebar(); App.settle-focus(); }
             }
         }
-    }
-    // Slides to the page picked. Settings is at the foot: its line's place comes from the layout, and
-    // only the way there is animated, so the mark keeps up while the window is resized.
-    Rectangle {
-        property <float> foot: App.page == 5 ? 1 : 0;
-        property <length> line: 9px + min(App.page, 4) * 36px;
-        animate foot, line { duration: Theme.calm; easing: ease-out; }
-        x: 8px;
-        y: line + (settings-line.y - line) * foot + 10px;
-        width: 3px;
-        height: 14px;
-        border-radius: 1.5px;
-        background: Theme.accent;
     }
 }

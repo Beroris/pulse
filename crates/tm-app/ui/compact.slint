@@ -19,7 +19,7 @@ export component CompactWindow inherits Window {
     out property <length> fit-height: max(48px, metrics.length * 46px + 14px);
     width: fit-width;
     height: fit-height;
-    background: Theme.card;
+    background: Theme.background;
     default-font-family: "Geist";
 
     Rectangle {
@@ -57,7 +57,7 @@ export component CompactWindow inherits Window {
                     height: 22px;
                     spacing: 6px;
                     Text { text: m.label; color: Theme.secondary; font-size: Theme.small; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                    Text { text: m.value; color: m.level >= 0.9 ? Theme.danger : m.level >= 0.75 ? Theme.warning : Theme.text; font-size: Theme.body; font-weight: 600; vertical-alignment: center; }
+                    Text { text: m.value; color: m.level >= 0.9 ? Theme.danger : m.level >= 0.75 ? Theme.warning : Theme.text; font-size: Theme.body; font-weight: 500; vertical-alignment: center; }
                 }
             }
         }
@@ -67,8 +67,10 @@ export component CompactWindow inherits Window {
             width: 22px;
             height: 22px;
             border-radius: 6px;
-            background: cta.has-hover ? Theme.raised : Theme.card;
-            Icon { d: Icons.close; size: 12px; color: Theme.secondary; }
+            // Opaque, as it covers the first reading.
+            background: Theme.flyout;
+            Rectangle { border-radius: 6px; background: cta.pressed ? Theme.pressed : cta.has-hover ? Theme.hover : transparent; }
+            Icon { d: Icons.close; size: 12px; color: cta.has-hover ? Theme.text : Theme.secondary; }
             cta := TouchArea { mouse-cursor: pointer; clicked => { root.dismiss(); } }
         }
     }
