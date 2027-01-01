@@ -9,7 +9,7 @@
 # other Pulse running.
 #
 #   pwsh scripts/test-dlls-windows.ps1                         # target\release\pulse.exe
-#   pwsh scripts/test-dlls-windows.ps1 dist\Pulse-1.5.0-Portable.exe
+#   pwsh scripts/test-dlls-windows.ps1 dist\Pulse-1.6.0-Portable.exe
 
 param([string]$Exe = (Join-Path $PSScriptRoot '..\target\release\pulse.exe'), [int]$Seconds = 9)
 
