@@ -126,7 +126,7 @@ A macOS version would reuse `tm-core` and `tm-app` and add a `platforms/macos`. 
 
 ## Privacy
 
-The only network access is the update check. Pulse asks GitHub for its latest release, and if it's newer, downloads it from GitHub and checks it against the size and SHA-256 GitHub lists. Nothing about you or your PC is sent. You can turn the check off in Settings, under About. There's no account and no telemetry. Settings are in `%APPDATA%\Pulse\settings.json` (or beside the portable exe), and that's all it writes, apart from a downloaded update until it's installed, and the Windows changes you ask it to make.
+The only network access is the update check. "Report a problem" in Settings, under About, opens a form on GitHub in your browser when you choose it: the address has Pulse's version and Windows' in it, and nothing is posted until you press Submit there. Pulse asks GitHub for its latest release, and if it's newer, downloads it from GitHub and checks it against the size and SHA-256 GitHub lists. Nothing about you or your PC is sent. You can turn the check off in Settings, under About. There's no account and no telemetry. Settings are in `%APPDATA%\Pulse\settings.json` (or beside the portable exe), and that's all it writes, apart from a downloaded update until it's installed, and the Windows changes you ask it to make.
 
 ## Support
 

@@ -240,6 +240,12 @@ export component SettingsPage inherits Rectangle {
                             }
                             Divider { }
                             SettingRow {
+                                title: "Report a problem";
+                                description: App.report-note;
+                                Button { text: "Open GitHub"; clicked => { App.report-problem(); } }
+                            }
+                            Divider { }
+                            SettingRow {
                                 title: "Settings file";
                                 description: App.settings-path;
                                 Button { text: "Open"; icon: Icons.folder; clicked => { App.open-settings-file(); } }

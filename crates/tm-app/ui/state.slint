@@ -210,6 +210,9 @@ export global App {
     in property <bool> accent-system;
     in property <string> settings-path;
     in property <string> diagnostics;
+    // What reporting a problem fills in on GitHub's form.
+    in property <string> report-note;
+    callback report-problem();
     in property <bool> renderer-restart;
     callback setting-int(string, int);
     callback setting-bool(string, bool);
