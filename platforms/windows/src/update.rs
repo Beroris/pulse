@@ -9,9 +9,17 @@
 //! The check asks GitHub for the latest release and nothing else. Downloads come only from
 //! github.com, and must match the size and SHA-256 GitHub lists. When to look is the app's
 //! business (see `tm_app`); everything here blocks and runs on its worker thread.
+//!
+//! A download can wait for hours before it's installed, so it's checked again right before, and held
+//! so that it can't change in between. It's always started with normal rights, which is all an
+//! update needs.
 
 use std::ffi::c_void;
+use std::fs::File;
+use std::io::Read;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use tm_core::update::{self as feed, Download, Kind, Release, UpdateHost};
@@ -21,9 +29,11 @@ use windows::Win32::Networking::WinHttp::{
     WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, KEY_READ};
 use windows::core::PCWSTR;
 
+use crate::launch;
 use crate::util::{self, RegKey, wide};
 
 /// The version this copy compares against. A test build can pretend to be older.
@@ -47,11 +57,13 @@ const UPDATED_ARG: &str = "--updated";
 
 pub struct WinUpdates {
     kind: Kind,
+    /// The SHA-256 of what [`fetch`] saved, taken before it was on the disk.
+    fetched: Mutex<Option<String>>,
 }
 
 impl WinUpdates {
     pub fn new() -> WinUpdates {
-        WinUpdates { kind: this_copy() }
+        WinUpdates { kind: this_copy(), fetched: Mutex::new(None) }
     }
 }
 
@@ -66,11 +78,14 @@ impl UpdateHost for WinUpdates {
     }
 
     fn download(&self, d: &Download) -> Result<PathBuf, String> {
-        fetch(self.kind, d)
+        let (file, sha256) = fetch(self.kind, d)?;
+        *self.fetched.lock().unwrap_or_else(|e| e.into_inner()) = Some(sha256);
+        Ok(file)
     }
 
     fn install(&self, file: &Path) -> Result<(), String> {
-        start_install(self.kind, file)
+        let sha256 = self.fetched.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        start_install(self.kind, file, sha256.as_deref().unwrap_or_default())
     }
 
     fn clean_up(&self) {
@@ -80,18 +95,18 @@ impl UpdateHost for WinUpdates {
 
 // ─── Downloading ───────────────────────────────────────────────────────────
 
-/// Downloads `d`, checks it, and puts it where this kind of copy installs it from.
-fn fetch(kind: Kind, d: &Download) -> Result<PathBuf, String> {
+/// Downloads `d`, checks it, and puts it where this kind of copy installs it from. Also gives its
+/// SHA-256.
+fn fetch(kind: Kind, d: &Download) -> Result<(PathBuf, String), String> {
     let destination = download_path(kind, d)?;
     let limit = if d.size > 0 { d.size as usize } else { 64 << 20 };
     let body = get(&d.url, false, limit).map_err(|e| if e.starts_with("Couldn't reach") { "Couldn't download the update. Check your connection.".to_string() } else { e })?;
     if d.size > 0 && body.len() as u64 != d.size {
         return Err("The download was cut short. Try again.".into());
     }
-    if let Some(sha) = &d.sha256 {
-        if sha256_hex(&body).as_deref() != Some(sha.as_str()) {
-            return Err("The download didn't match the release. Try again.".into());
-        }
+    let sha256 = sha256_hex(&body).ok_or("Windows couldn't check the download. Try again.")?;
+    if d.sha256.as_ref().is_some_and(|listed| *listed != sha256) {
+        return Err("The download didn't match the release. Try again.".into());
     }
     if !body.starts_with(b"MZ") {
         return Err("The download wasn't a program. Try again.".into());
@@ -106,7 +121,7 @@ fn fetch(kind: Kind, d: &Download) -> Result<PathBuf, String> {
         let _ = std::fs::remove_file(&partial);
         return Err(cant_save(folder));
     }
-    Ok(destination)
+    Ok((destination, sha256))
 }
 
 fn sha256_hex(data: &[u8]) -> Option<String> {
@@ -219,23 +234,38 @@ fn sibling(path: &Path, suffix: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Opens the downloaded `file` and checks that it's still what was downloaded. Nothing can change,
+/// rename or delete it while the result is held.
+fn hold(file: &Path, sha256: &str) -> Result<File, String> {
+    let gone = |_| "The downloaded update is gone. Try again.".to_string();
+    let mut held = File::options().read(true).share_mode(FILE_SHARE_READ.0).open(file).map_err(gone)?;
+    let mut body = Vec::new();
+    held.read_to_end(&mut body).map_err(gone)?;
+    if sha256.is_empty() || sha256_hex(&body).as_deref() != Some(sha256) {
+        return Err("The downloaded update has changed since. Try again to download it afresh.".into());
+    }
+    Ok(held)
+}
+
 /// Starts installing the downloaded version. Pulse quits straight after.
-fn start_install(kind: Kind, file: &Path) -> Result<(), String> {
+fn start_install(kind: Kind, file: &Path, sha256: &str) -> Result<(), String> {
+    let held = hold(file, sha256)?;
     match kind {
         Kind::Installed => {
             // Setup's update mode keeps the user's choices as they are, shows nothing, and
             // starts Pulse again when it's done.
-            std::process::Command::new(file)
-                .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE"])
-                .spawn()
-                .map_err(|_| "Couldn't start the installer. Try again.".to_string())?;
+            let args = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE"].map(String::from);
+            launch::with_normal_rights(file, &args).ok_or("Couldn't start the installer. Close Pulse, open it again and try once more.")?;
         }
         Kind::Portable => {
             let exe = std::env::current_exe().map_err(|_| "Couldn't find where Pulse is.".to_string())?;
+            // Moving it takes letting go of it.
+            drop(held);
+            crate::taskmgr::release_own_file();
             swap_in(&exe, file)?;
-            if std::process::Command::new(&exe).args([AFTER_UPDATE_ARG, &std::process::id().to_string()]).spawn().is_err() {
+            if launch::with_normal_rights(&exe, &[AFTER_UPDATE_ARG.into(), std::process::id().to_string()]).is_none() {
                 // The new version is in place, so opening Pulse again starts it.
-                return Err("Updated. Open Pulse again to start the new version.".into());
+                return Err("The new version is in place, but couldn't be started. Quit Pulse and open it again.".into());
             }
         }
         Kind::Other => return Err("This copy of Pulse can't update itself.".into()),
@@ -326,10 +356,32 @@ mod tests {
         let d = release.download.expect("a Setup file");
         println!("{} {} {} bytes, sha256 {:?}", release.version, d.name, d.size, d.sha256);
         assert!(d.sha256.is_some(), "GitHub lists a digest");
-        let file = fetch(Kind::Installed, &d).expect("downloading");
+        let (file, _) = fetch(Kind::Installed, &d).expect("downloading");
         assert_eq!(std::fs::metadata(&file).unwrap().len(), d.size);
         clean_up();
         assert!(!file.exists());
+    }
+
+    #[test]
+    fn a_download_that_changed_is_not_installed() {
+        let dir = std::env::temp_dir().join(format!("pulse-hold-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Pulse-9.9.9-Setup.exe");
+        std::fs::copy(format!(r"{}System32\whoami.exe", util::windows_dir()), &file).unwrap();
+        let sha = sha256_hex(&std::fs::read(&file).unwrap()).unwrap();
+        let held = hold(&file, &sha).unwrap();
+        // While it's held nothing can take its place, but Windows can still start it.
+        assert!(std::fs::write(&file, b"MZ bad").is_err());
+        assert!(std::fs::rename(&file, dir.join("other")).is_err());
+        assert!(std::fs::rename(&dir, dir.with_extension("moved")).is_err());
+        assert!(std::process::Command::new(&file).output().unwrap().status.success());
+        drop(held);
+        std::fs::write(&file, b"MZ bad").unwrap();
+        assert!(hold(&file, &sha).is_err());
+        assert!(start_install(Kind::Installed, &file, &sha).is_err());
+        assert!(hold(&file, "").is_err(), "nothing was downloaded");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

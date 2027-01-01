@@ -4,6 +4,7 @@
 //! hand-edited or partly broken file never stops the app from starting.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -328,11 +329,31 @@ pub const REFRESH_CHOICES: [u32; 4] = [500, 1000, 2000, 5000];
 pub const HISTORY_CHOICES: [u32; 4] = [60, 120, 300, 600];
 
 impl Settings {
-    /// Reads settings from JSON text. Anything unreadable falls back to defaults.
+    /// Reads settings from JSON text. A value that can't be read falls back to its default, and
+    /// leaves the others alone.
     pub fn from_json(text: &str) -> Settings {
-        let mut s: Settings = serde_json::from_str(text).unwrap_or_default();
+        Self::read(text).0
+    }
+
+    /// [`Self::from_json`], and whether every value could be read.
+    pub fn read(text: &str) -> (Settings, bool) {
+        // Some editors put a byte order mark first, which isn't JSON.
+        let text = text.trim_start_matches('\u{feff}');
+        let (mut s, whole) = match serde_json::from_str(text) {
+            // A list would do as well, its values taken in order. Nothing here ever wrote one.
+            Ok(s) if text.trim_start().starts_with('{') => (s, true),
+            _ => Self::salvage(text),
+        };
         s.sanitize();
-        s
+        (s, whole)
+    }
+
+    /// The defaults, with every value from `text` that can be read put over them.
+    fn salvage(text: &str) -> (Settings, bool) {
+        let Ok(found @ Value::Object(_)) = serde_json::from_str::<Value>(text) else { return Default::default() };
+        let Ok(mut all) = serde_json::to_value(Settings::default()) else { return Default::default() };
+        let whole = take(&mut all, "", found);
+        (serde_json::from_value(all).unwrap_or_default(), whole)
     }
 
     pub fn to_json(&self) -> String {
@@ -383,6 +404,56 @@ impl Settings {
     }
 }
 
+/// Puts `value` at `at` (a JSON pointer) in `all`, which is settings that can be read, and which
+/// it leaves readable. When the value can't be read whole, as much of it as can be is put there.
+/// Says whether that was everything.
+fn take(all: &mut Value, at: &str, value: Value) -> bool {
+    let Some(place) = all.pointer_mut(at) else { return false };
+    if !at.is_empty() {
+        let before = std::mem::replace(place, value.clone());
+        if Settings::deserialize(&*all).is_ok() {
+            return true;
+        }
+        if let Some(place) = all.pointer_mut(at) {
+            *place = before;
+        }
+    }
+    match value {
+        Value::Object(fields) => {
+            for (name, field) in fields {
+                let inner = format!("{at}/{}", name.replace('~', "~0").replace('/', "~1"));
+                let Some(Value::Object(place)) = all.pointer_mut(at) else { return false };
+                let new = !place.contains_key(&name);
+                if new {
+                    place.insert(name.clone(), Value::Null);
+                }
+                // One that isn't there and can't be read goes again: null may not be allowed there.
+                if !take(all, &inner, field) && new {
+                    if let Some(Value::Object(place)) = all.pointer_mut(at) {
+                        place.remove(&name);
+                    }
+                }
+            }
+        }
+        Value::Array(items) => {
+            let mut good: Vec<Value> = Vec::new();
+            for item in items {
+                good.push(item);
+                let Some(place) = all.pointer_mut(at) else { return false };
+                let before = std::mem::replace(place, Value::Array(good.clone()));
+                if Settings::deserialize(&*all).is_err() {
+                    good.pop();
+                    if let Some(place) = all.pointer_mut(at) {
+                        *place = before;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
 fn dedup<T: PartialEq + Copy>(v: &mut Vec<T>) {
     let mut seen: Vec<T> = Vec::with_capacity(v.len());
     v.retain(|x| {
@@ -425,6 +496,34 @@ mod tests {
         let s = Settings::from_json(r#"{"theme":"dark","something_new":42}"#);
         assert_eq!(s.theme, ThemeChoice::Dark);
         assert_eq!(s.refresh_ms, 1000);
+    }
+
+    /// A file from a newer version, or one edited by hand.
+    #[test]
+    fn one_bad_value_costs_only_itself() {
+        let s = Settings::from_json(
+            r#"{"theme":"sepia","refresh_ms":2000,"history_secs":"long","columns":["cpu","from-the-future","pid"],
+                "widths":{"cpu":90,"from-the-future":80,"memory":"wide"},"window":{"x":1},
+                "startup_table":{"sort":7,"desc":true,"widths":{"name":300}},
+                "compact":{"metrics":["network","from-the-future"],"click_through":true,"x":"left","y":5}}"#,
+        );
+        assert_eq!(s.theme, ThemeChoice::System);
+        assert_eq!((s.refresh_ms, s.history_secs), (2000, 60));
+        assert_eq!(s.columns, vec![Column::Cpu, Column::Pid]);
+        assert_eq!(s.widths.into_iter().collect::<Vec<_>>(), vec![(Column::Cpu, 90)]);
+        assert_eq!(s.window, None);
+        assert_eq!((s.startup_table.sort.as_str(), s.startup_table.desc, s.startup_table.widths.get("name")), ("", true, Some(&300)));
+        assert_eq!(s.compact.metrics, vec![Metric::Network]);
+        assert_eq!((s.compact.click_through, s.compact.x, s.compact.y), (true, None, Some(5)));
+    }
+
+    #[test]
+    fn says_whether_everything_was_read() {
+        assert!(Settings::read(&Settings::default().to_json()).1);
+        assert!(Settings::read("\u{feff}{\"theme\":\"dark\",\"something_new\":42}").1);
+        for text in ["", "not json", "[]", r#"{"theme":"sepia"}"#, r#"{"window":{"x":1}}"#] {
+            assert!(!Settings::read(text).1, "{text}");
+        }
     }
 
     #[test]

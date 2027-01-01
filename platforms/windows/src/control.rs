@@ -18,6 +18,7 @@ use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenC
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::SystemInformation::IMAGE_FILE_MACHINE;
 use windows::Win32::System::Threading::*;
@@ -25,6 +26,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, w};
 
+use crate::sampler::{class_name, is_desktop_class};
 use crate::util::{self, Owned, RegKey, filetime, wide};
 
 pub struct WinControl;
@@ -83,7 +85,24 @@ fn assess(key: ProcKey) -> Protection {
             }
         }
     }
+    if in_system_dir && name.eq_ignore_ascii_case("explorer.exe") && desktop_pid().is_some_and(|desktop| desktop != key.pid && session(desktop) == session(key.pid)) {
+        // One that only shows folder windows. The warning about Explorer is about the other.
+        return Protection::Normal;
+    }
     safety::assess_windows(key.pid, &name, in_system_dir, critical, key.pid == std::process::id())
+}
+
+/// The sign-in session a process belongs to. Another signed-in user has a desktop of their own.
+fn session(pid: u32) -> Option<u32> {
+    let mut id = 0u32;
+    unsafe { ProcessIdToSessionId(pid, &mut id) }.ok().map(|_| id)
+}
+
+/// The process behind the desktop and the taskbar, if there is one.
+fn desktop_pid() -> Option<u32> {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(GetShellWindow(), Some(&mut pid)) };
+    (pid != 0).then_some(pid)
 }
 
 struct CloseScan {
@@ -100,7 +119,7 @@ unsafe extern "system" fn collect_windows(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         if pid == scan.pid {
-            if GetWindow(hwnd, GW_OWNER).map_or(true, |o| o.0.is_null()) {
+            if GetWindow(hwnd, GW_OWNER).map_or(true, |o| o.0.is_null()) && !is_desktop_class(&class_name(hwnd)) {
                 scan.windows.push(hwnd);
             }
             return true.into();
@@ -294,7 +313,7 @@ fn elevated(args: &[String]) -> ActionResult {
 }
 
 /// Quotes one command-line argument the way the C runtime parses it back.
-fn quote_arg(a: &str) -> String {
+pub fn quote_arg(a: &str) -> String {
     if !a.is_empty() && !a.contains([' ', '\t', '"']) {
         return a.to_string();
     }
@@ -471,6 +490,10 @@ impl SystemControl for WinControl {
         open_verified(key, PROCESS_ACCESS_RIGHTS(0)).ok().and_then(|h| critical_flag(h.get()))
     }
 
+    fn runs_desktop(&self, key: ProcKey) -> bool {
+        desktop_pid() == Some(key.pid)
+    }
+
     fn protection(&self, key: ProcKey) -> Protection {
         assess(key)
     }
@@ -484,6 +507,9 @@ impl SystemControl for WinControl {
         match open_verified(key, PROCESS_ACCESS_RIGHTS(0)) {
             Ok(_) | Err(ActionError::NeedsElevation(_)) => {}
             Err(e) => return Err(e),
+        }
+        if self.runs_desktop(key) {
+            return Ok(EndOutcome::NoWindows);
         }
         let mut scan = CloseScan { pid: key.pid, windows: Vec::new() };
         unsafe {
@@ -589,7 +615,8 @@ impl SystemControl for WinControl {
         match crate::taskmgr::set(this_app) {
             Err(ActionError::NeedsElevation(_)) => elevated(&["task-manager".into(), if this_app { "on" } else { "off" }.into()]),
             r => r,
-        }
+        }?;
+        crate::taskmgr::open_this_copy(this_app)
     }
 
     fn is_portable(&self) -> bool {
@@ -621,8 +648,9 @@ impl SystemControl for WinControl {
 
     fn open_location(&self, path: &str) {
         let args = wide(&format!("/select,\"{path}\""));
+        let explorer = wide(&format!("{}explorer.exe", util::windows_dir()));
         unsafe {
-            ShellExecuteW(None, w!("open"), w!("explorer.exe"), PCWSTR(args.as_ptr()), PCWSTR::null(), SW_SHOWNORMAL);
+            ShellExecuteW(None, w!("open"), PCWSTR(explorer.as_ptr()), PCWSTR(args.as_ptr()), PCWSTR::null(), SW_SHOWNORMAL);
         }
     }
 
@@ -662,6 +690,24 @@ pub fn wait_for_exit(pid: u32, ms: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_and_taskbar_are_never_asked_to_close() {
+        for class in ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+            assert!(is_desktop_class(class));
+        }
+        assert!(!is_desktop_class("CabinetWClass"), "a folder window");
+        // With a desktop (tests can run without one): the process behind it has none to close.
+        if let Some(pid) = desktop_pid() {
+            let mut scan = CloseScan { pid, windows: Vec::new() };
+            unsafe {
+                let _ = EnumWindows(Some(collect_windows), LPARAM(&mut scan as *mut CloseScan as isize));
+            }
+            assert!(scan.windows.iter().all(|w| !is_desktop_class(&class_name(*w))));
+            assert!(WinControl.runs_desktop(ProcKey { pid, created: 0 }));
+        }
+        assert!(!WinControl.runs_desktop(ProcKey { pid: std::process::id(), created: 0 }));
+    }
 
     #[test]
     fn quotes_like_the_crt() {

@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::GetProcAddress;
 use windows::core::{PCSTR, w};
 
 use crate::util::{RegKey, RegValue};
@@ -127,7 +127,7 @@ impl Shell for WinShell {
         type SetMode = unsafe extern "system" fn(i32) -> i32;
         type Flush = unsafe extern "system" fn();
         unsafe {
-            let Ok(lib) = LoadLibraryW(w!("uxtheme.dll")) else { return };
+            let Ok(lib) = crate::system::load_library(w!("uxtheme.dll")) else { return };
             let (Some(set), Some(flush)) = (GetProcAddress(lib, PCSTR(135 as *const u8)), GetProcAddress(lib, PCSTR(136 as *const u8))) else { return };
             let set: SetMode = std::mem::transmute(set);
             let flush: Flush = std::mem::transmute(flush);

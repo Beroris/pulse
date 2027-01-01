@@ -11,6 +11,7 @@ mod lists;
 mod pages;
 mod procs;
 mod repaint;
+mod store;
 mod util;
 
 use std::path::PathBuf;

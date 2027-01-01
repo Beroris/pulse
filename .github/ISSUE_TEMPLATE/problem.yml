@@ -37,7 +37,7 @@ body:
     attributes:
       label: Pulse's version
       description: Not sure? Just say so.
-      placeholder: 1.5.0
+      placeholder: 1.6.0
     validations:
       required: true
 

@@ -278,8 +278,10 @@ pub struct StartupEntry {
 pub enum TaskManagerTarget {
     /// Task Manager itself.
     TaskManager,
-    /// This copy of the app.
+    /// This copy of the app, by way of the one shared by every account.
     ThisApp,
+    /// This copy of the app, directly, as older versions set it up.
+    ThisAppDirectly,
     /// Another program, by name.
     Other(String),
     /// A program that isn't there any more, so nothing opens.
@@ -295,6 +297,8 @@ pub trait SystemControl: Send + Sync {
     fn process_details(&self, key: ProcKey) -> Option<ProcDetails>;
     /// Whether ending this process would crash or stop the OS. `None` if it can't be checked.
     fn is_critical(&self, key: ProcKey) -> Option<bool>;
+    /// Whether this process is the one that runs the desktop and the taskbar.
+    fn runs_desktop(&self, key: ProcKey) -> bool;
     /// How careful to be about ending this process. The backend checks again before acting.
     fn protection(&self, key: ProcKey) -> crate::safety::Protection;
     /// Asks a process to close its windows, like clicking their close buttons.
@@ -320,8 +324,9 @@ pub trait SystemControl: Send + Sync {
 
     fn task_manager_target(&self) -> TaskManagerTarget;
     /// Makes this copy open in place of Task Manager, or gives it back. It applies to every
-    /// account on the PC, so Windows asks for administrator rights. Turning it off only removes
-    /// this copy: another program's hold stays.
+    /// account on the PC, so Windows asks for administrator rights, and it starts a copy shared
+    /// by them all, which hands over to this one. Turning it off only removes this app:
+    /// another program's hold stays.
     fn set_task_manager_target(&self, this_app: bool) -> ActionResult;
     /// A portable copy, which can be moved or deleted without uninstalling.
     fn is_portable(&self) -> bool;

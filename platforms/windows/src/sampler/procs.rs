@@ -273,7 +273,13 @@ struct WindowScan {
     owners: Vec<WindowOwner>,
 }
 
-fn class_name(hwnd: HWND) -> String {
+/// Window classes of the desktop and the taskbar, which aren't apps. Asked to close, they offer to
+/// shut the PC down.
+pub fn is_desktop_class(class: &str) -> bool {
+    matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
+
+pub fn class_name(hwnd: HWND) -> String {
     let mut buf = [0u16; 64];
     let n = unsafe { GetClassNameW(hwnd, &mut buf) };
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
@@ -295,8 +301,7 @@ unsafe extern "system" fn on_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let class = class_name(hwnd);
         let mut pid = 0u32;
         match class.as_str() {
-            // The desktop and taskbar, not apps.
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => return true.into(),
+            c if is_desktop_class(c) => return true.into(),
             // Top-level core windows are shell surfaces (the touch keyboard, Start); real UWP apps
             // live inside an ApplicationFrameWindow.
             "Windows.UI.Core.CoreWindow" => return true.into(),

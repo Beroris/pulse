@@ -10,12 +10,14 @@
 //! - `--admin-action ...`: the elevated helper that carries out one action and exits.
 //! - `--updated`, `--after-update <pid>`: started again after an update (see update.rs).
 //! - `<Task Manager's path> [its arguments]`: Windows starting Pulse in place of Task Manager
-//!   (see taskmgr.rs). Shows the window like a normal launch; `/startup`, from links to Task
-//!   Manager's startup apps, opens on the Startup page.
+//!   (see taskmgr.rs). The copy in Program Files hands over to the user's own. Shows the window
+//!   like a normal launch; `/startup`, from links to Task Manager's startup apps, opens on the
+//!   Startup page.
 
 mod control;
 mod icon;
 mod instance;
+mod launch;
 mod meta;
 mod pdh;
 mod repaint;
@@ -23,6 +25,7 @@ mod sampler;
 mod services;
 mod shell;
 mod startup;
+mod system;
 mod taskmgr;
 mod update;
 mod util;
@@ -33,10 +36,14 @@ use std::sync::Arc;
 use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOOPENFILEERRORBOX, SetErrorMode};
 
 fn main() {
+    system::only_system_dlls();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // No "insert a disk" or "file not found" boxes from reading paths and icons of other programs.
     unsafe {
         SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+    }
+    if util::is_elevated() {
+        taskmgr::hold_own_file();
     }
     if args.first().map(String::as_str) == Some("--admin-action") {
         std::process::exit(control::run_admin_action(&args[1..]));
@@ -45,6 +52,9 @@ fn main() {
         if let Some(pid) = instance::send("quit", 0) {
             control::wait_for_exit(pid, 10_000);
         }
+        return;
+    }
+    if taskmgr::hand_over(&args) {
         return;
     }
     if let Some(pid) = args.iter().position(|a| a == "--replace").and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<u32>().ok()) {
@@ -59,11 +69,12 @@ fn main() {
     // changes: it never claims the single-instance mutex, takes over or opens the command window.
     let dev = cfg!(debug_assertions) && std::env::var_os("PULSE_DEV").is_some();
     let mut claimed = if dev { None } else { instance::claim() };
-    let mut replacing = !dev && args.iter().any(|a| a == "--replace");
+    // After an update the old version may be one that ran as administrator, which can't be waited for.
+    let mut replacing = !dev && (updated || args.iter().any(|a| a == "--replace"));
     if !dev && claimed.is_none() && !background && util::is_elevated() {
-        // Started as administrator (Run as administrator on a shortcut, or Ctrl+Shift+Esc) while a
-        // copy without it runs. Bringing that one forward would leave FPS and the CPU sensor
-        // asking for administrator rights, so take its place, as the sidebar's button does.
+        // Started as administrator (Run as administrator on a shortcut) while a copy without it
+        // runs. Bringing that one forward would leave FPS and the CPU sensor asking for
+        // administrator rights, so take its place, as the sidebar's button does.
         if let Some(pid) = instance::running_pid().filter(|&pid| control::process_elevated(pid) == Some(false)) {
             instance::send("quit", 0);
             control::wait_for_exit(pid, 10_000);
@@ -72,7 +83,7 @@ fn main() {
     }
     if claimed.is_none() && replacing {
         // The old copy has gone but Windows may not have released its mutex yet.
-        for _ in 0..20 {
+        for _ in 0..50 {
             std::thread::sleep(std::time::Duration::from_millis(100));
             claimed = instance::claim();
             if claimed.is_some() {
@@ -94,6 +105,9 @@ fn main() {
         Some(held)
     };
 
+    if !dev && util::is_elevated() {
+        std::thread::spawn(taskmgr::refresh);
+    }
     if !background {
         // The window is on its way: don't queue behind whatever is keeping the PC busy.
         shell::set_in_front(true);

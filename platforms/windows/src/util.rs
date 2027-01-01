@@ -6,6 +6,7 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, FILETIME, HANDLE, S
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, DATE_SHORTDATE, TIME_FORMAT_FLAGS};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KNOWN_FOLDER_FLAG};
@@ -278,8 +279,10 @@ pub fn known_folder(id: &GUID) -> Option<PathBuf> {
 
 /// The Windows folder, lower-case, with a trailing backslash: "c:\windows\".
 pub fn windows_dir() -> String {
-    let w = std::env::var("SystemRoot").or_else(|_| std::env::var("windir")).unwrap_or_else(|_| "C:\\Windows".into());
-    let mut w = w.to_lowercase();
+    // Asked of Windows: the variables that also say it can be set by anyone.
+    let mut buf = [0u16; 260];
+    let n = unsafe { GetSystemWindowsDirectoryW(Some(&mut buf)) } as usize;
+    let mut w = if n == 0 || n > buf.len() { r"c:\windows".to_string() } else { from_wide(&buf).to_lowercase() };
     if !w.ends_with('\\') {
         w.push('\\');
     }
