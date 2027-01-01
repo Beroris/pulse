@@ -154,6 +154,12 @@ fn smbios_memory(table: &[u8]) -> Vec<Module> {
     out
 }
 
+/// Windows' build number, such as 26200.
+pub fn os_build() -> Option<u32> {
+    let k = RegKey::open(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", KEY_READ)?;
+    k.string("CurrentBuildNumber")?.parse().ok()
+}
+
 pub fn os_name() -> String {
     let Some(k) = RegKey::open(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", KEY_READ) else {
         return "Windows".into();
@@ -217,5 +223,6 @@ mod tests {
         let m = mem_info();
         eprintln!("{c:?}\n{m:?}\n{}\n{}", os_name(), host_name());
         assert!(os_name().starts_with("Windows"));
+        assert!(os_build().is_some_and(|build| build >= 10240));
     }
 }

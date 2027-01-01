@@ -331,4 +331,7 @@ pub trait SystemControl: Send + Sync {
     fn open_properties(&self, path: &str);
     fn open_path(&self, path: &str);
     fn open_url(&self, url: &str);
+    /// The system and its version alone, such as "Windows 11 (build 26200)", for the form that
+    /// reports a problem.
+    fn system_name(&self) -> String;
 }

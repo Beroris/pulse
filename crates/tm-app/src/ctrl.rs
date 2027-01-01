@@ -374,6 +374,7 @@ impl Ctrl {
     fn init(self: &Rc<Self>, start_hidden: bool) {
         let app = self.app();
         app.set_version(env!("CARGO_PKG_VERSION").into());
+        app.set_report_note(tm_core::report::hint(env!("CARGO_PKG_VERSION"), &self.control.system_name()).into());
         {
             let st = self.st.borrow();
             app.set_elevated(st.elevated);
@@ -813,6 +814,7 @@ impl Ctrl {
             c.control.open_path(&p)
         });
         cb!(c, app, on_open_url, |u| c.control.open_url(&u));
+        cb!(c, app, on_report_problem, | | c.control.open_url(&tm_core::report::form_url(env!("CARGO_PKG_VERSION"), &c.control.system_name())));
 
         // Dialog and notice
         cb!(c, app, on_dialog_confirmed, | | {

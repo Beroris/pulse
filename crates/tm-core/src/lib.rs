@@ -15,6 +15,7 @@ pub mod insights;
 pub mod model;
 pub mod platform;
 pub mod process;
+pub mod report;
 pub mod safety;
 pub mod settings;
 pub mod table;

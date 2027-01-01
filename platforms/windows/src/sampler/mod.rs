@@ -16,7 +16,7 @@ mod cpusensor;
 mod disks;
 pub mod fps;
 mod gpu;
-mod info;
+pub(crate) mod info;
 mod net;
 mod procs;
 

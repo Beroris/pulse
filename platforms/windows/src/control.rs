@@ -645,6 +645,10 @@ impl SystemControl for WinControl {
             self.open_path(url);
         }
     }
+
+    fn system_name(&self) -> String {
+        tm_core::report::windows_name(crate::sampler::info::os_build())
+    }
 }
 
 /// Used by `restart_elevated` and the installer's `--quit`: waits for another instance to exit.
