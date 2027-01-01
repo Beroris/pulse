@@ -24,6 +24,7 @@ use tm_core::{Frame, ProcKey, SystemInfo, format};
 use crate::lists::{self, Services, Startup};
 use crate::pages::{self, DevKey, IconSet};
 use crate::procs::{self, CellContext, Table};
+use crate::store;
 use crate::util::{self, model, stat};
 use crate::*;
 
@@ -70,6 +71,7 @@ fn post(f: impl FnOnce(&Rc<Ctrl>) + Send + 'static) {
 struct Target1 {
     key: ProcKey,
     name: String,
+    path: Option<String>,
     has_window: bool,
 }
 
@@ -128,6 +130,10 @@ impl Models {
 struct State {
     s: Settings,
     path: PathBuf,
+    /// Whether saving over the settings file is safe.
+    file: store::State,
+    /// A heads-up for when the window is next shown.
+    on_show: Option<String>,
     frame: Arc<Frame>,
     info: Arc<SystemInfo>,
     info_seq: u64,
@@ -215,8 +221,7 @@ macro_rules! cb {
 }
 
 pub fn run(p: Platform) -> Result<(), slint::PlatformError> {
-    let text = std::fs::read_to_string(&p.settings_path).unwrap_or_default();
-    let mut s = Settings::from_json(&text);
+    let (mut s, file) = store::load(&p.settings_path);
     let wanted = s.renderer;
     let name = match wanted {
         Renderer::Software => "software",
@@ -251,6 +256,8 @@ pub fn run(p: Platform) -> Result<(), slint::PlatformError> {
     };
     let state = State {
         path: p.settings_path.clone(),
+        file,
+        on_show: None,
         frame: Arc::new(Frame::default()),
         info: Arc::new(SystemInfo::default()),
         info_seq: 0,
@@ -329,6 +336,14 @@ pub fn run(p: Platform) -> Result<(), slint::PlatformError> {
     c.start_update_checks();
     if p.just_updated {
         c.notice(&format!("Updated to Pulse {}.", env!("CARGO_PKG_VERSION")), 0);
+    }
+    if file == store::State::Locked {
+        c.notice_on_show("Another program has Pulse's settings open. Until Pulse is restarted it uses the defaults, and changes aren't kept.".into());
+    } else if file != store::State::Good {
+        let kept = store::copy_path(&p.settings_path);
+        c.notice_on_show(format!("Some settings couldn't be read, so they're back to their defaults. The old file is kept as {}.", kept.display()));
+    } else if c.control.task_manager_target() == TaskManagerTarget::ThisAppDirectly {
+        c.notice_on_show("Ctrl+Shift+Esc needs setting up again. Turn it on in Settings, under Window.".into());
     }
     let r = slint::run_event_loop_until_quit();
     c.save_now();
@@ -1245,14 +1260,28 @@ impl Ctrl {
             .selected_procs()
             .into_iter()
             .filter(|p| p.key.pid != 0)
-            .map(|p| Target1 { key: p.key, name: tm_core::table::display_name(p, st.s.friendly_names).into_owned(), has_window: p.has_window })
+            .map(|p| Target1 { key: p.key, name: tm_core::table::display_name(p, st.s.friendly_names).into_owned(), path: p.path().map(String::from), has_window: p.has_window })
             .collect()
     }
 
     fn end_selected(self: &Rc<Self>, force: bool) {
-        let targets = self.targets();
+        let mut targets = self.targets();
         if targets.is_empty() {
             return;
+        }
+        // Explorer's process behind the desktop and the taskbar. Closing its folder windows wouldn't
+        // end it, and closing the taskbar asks to shut the PC down, so it can only be stopped. When
+        // others are asked to close, it's left out.
+        let mut desktop = None;
+        let mut left_running = false;
+        if let Some(i) = targets.iter().position(|t| self.control.runs_desktop(t.key)) {
+            targets[i].has_window = false;
+            if !force && targets.iter().any(|t| t.has_window) {
+                targets.remove(i);
+                left_running = true;
+            } else {
+                desktop = Some(targets[i].name.clone());
+            }
         }
         let mut allowed = Vec::new();
         let mut refused: Vec<(String, String)> = Vec::new();
@@ -1289,6 +1318,9 @@ impl Ctrl {
             if allowed.iter().any(|t| !t.has_window) {
                 b.push_str(" Its background processes usually close with it; any that don't keep running.");
             }
+            if left_running {
+                b.push_str(" The desktop and the taskbar keep running: to restart Windows Explorer, end that process on its own.");
+            }
             (
                 match &one {
                     Some(n) => format!("End {n}?"),
@@ -1304,7 +1336,10 @@ impl Ctrl {
                     Some(n) => format!("End {n}?"),
                     None => format!("End {} processes?", allowed.len()),
                 },
-                "There's no window to close, so it's stopped right away. Anything it hasn't saved is lost.".to_string(),
+                match &desktop {
+                    Some(d) => format!("{d} runs the desktop, the taskbar and your folder windows, so it's stopped right away. Folder windows close, and copying or moving files stops part-way."),
+                    None => "There's no window to close, so it's stopped right away. Anything it hasn't saved is lost.".to_string(),
+                },
                 "End process",
                 true,
             )
@@ -1326,7 +1361,11 @@ impl Ctrl {
         if !refused.is_empty() {
             body.push_str(&format!("\n\nSkipped, because Windows needs them: {}.", util::names(&refused.iter().map(|r| r.0.clone()).collect::<Vec<_>>())));
         }
-        let mut lines: Vec<String> = allowed.iter().take(8).map(|t| format!("{}  ·  PID {}", t.name, t.key.pid)).collect();
+        let mut lines: Vec<String> = allowed.iter().take(8).map(|t| match &t.path {
+            // Where it is tells apart two programs of the same name.
+            Some(path) => format!("{}  ·  PID {}  ·  {path}", t.name, t.key.pid),
+            None => format!("{}  ·  PID {}", t.name, t.key.pid),
+        }).collect();
         if allowed.len() > 8 {
             lines.push(format!("and {} more", allowed.len() - 8));
         }
@@ -1427,7 +1466,7 @@ impl Ctrl {
             if st.table.single_is_group() {
                 None
             } else {
-                st.table.single().map(|x| Target1 { key: x.key, name: tm_core::table::display_name(x, st.s.friendly_names).into_owned(), has_window: x.has_window })
+                st.table.single().map(|x| Target1 { key: x.key, name: tm_core::table::display_name(x, st.s.friendly_names).into_owned(), path: None, has_window: x.has_window })
             }
         };
         let Some(t) = target else { return };
@@ -1937,7 +1976,7 @@ impl Ctrl {
                     st.update.file = None;
                 }
                 self.render_update();
-                self.notice(&format!("Couldn't update Pulse. {e}"), 2);
+                self.notice(&e, 2);
             }
         }
     }
@@ -1995,16 +2034,17 @@ impl Ctrl {
     /// Reads what opens in place of Task Manager into the setting, and returns it.
     fn render_task_manager(&self) -> TaskManagerTarget {
         let target = self.control.task_manager_target();
-        // One value for the whole PC, pointing into this account's files.
-        const EVERYONE: &str = "Windows applies this to every account on this PC, and one that can't open this copy of Pulse gets no Task Manager.";
+        // One value for the whole PC, and one copy of Pulse for it (see the backend's taskmgr.rs).
+        const EVERYONE: &str = "Windows applies this to every account on this PC, so a copy of Pulse is kept in Program Files. It opens this one, or itself on an account where this isn't turned on.";
         let mut note = match &target {
             TaskManagerTarget::TaskManager => format!("Open Pulse wherever Task Manager would open, such as the taskbar menu and Ctrl+Alt+Del. {EVERYONE}"),
             TaskManagerTarget::ThisApp => format!("Pulse opens wherever Task Manager would. {EVERYONE} Turn this off to get Task Manager back."),
+            TaskManagerTarget::ThisAppDirectly => "An older version of Pulse set this up. Turn it on again to finish: a copy of Pulse is then kept in Program Files for it. To get Task Manager back, turn it off after that.".to_string(),
             TaskManagerTarget::Other(name) => format!("Ctrl+Shift+Esc opens {name} now. Turn this on to open Pulse instead."),
             TaskManagerTarget::Missing(path) => format!("Ctrl+Shift+Esc opens nothing right now: it's set to start {path}, which isn't there any more. Turn this on to open Pulse instead."),
         };
         if self.control.is_portable() {
-            note.push_str(" This is a portable copy: turn this off before you move or delete it, or Ctrl+Shift+Esc will open nothing.");
+            note.push_str(" If you move or delete this portable copy, the one in Program Files opens as it is.");
         }
         if !self.st.borrow().elevated {
             note.push_str(" Changing it asks for administrator rights.");
@@ -2555,6 +2595,10 @@ impl Ctrl {
         w.with_winit_window(|ww| ww.focus_window());
         self.update_demand();
         self.render_page();
+        let waiting = self.st.borrow_mut().on_show.take();
+        if let Some(text) = waiting {
+            self.notice(&text, 1);
+        }
     }
 
     /// Scale, frame colours and click-through, for windows that exist. Windows shown before the
@@ -2861,29 +2905,30 @@ impl Ctrl {
         });
     }
 
+    /// A heads-up at start, which waits for the window when Pulse starts in the tray.
+    fn notice_on_show(&self, text: String) {
+        let shown = self.st.borrow().main_shown;
+        if shown {
+            self.notice(&text, 1);
+        } else {
+            self.st.borrow_mut().on_show = Some(text);
+        }
+    }
+
     fn save_soon(&self) {
         self.save_timer.start(TimerMode::SingleShot, Duration::from_millis(700), || with(|c| c.save_now()));
     }
 
     fn save_now(&self) {
-        let (path, text) = {
-            let st = self.st.borrow();
-            (st.path.clone(), st.s.to_json())
+        let saved = {
+            let mut st = self.st.borrow_mut();
+            let st = &mut *st;
+            store::save(&st.path, &st.s.to_json(), &mut st.file)
         };
-        if let Err(e) = write_atomic(&path, &text) {
-            self.st.borrow_mut().error = Some(format!("Couldn't save settings: {e}"));
+        if let Err(e) = saved {
+            self.notice(&format!("Couldn't save settings: {e}"), 2);
         }
     }
-}
-
-/// Writes a file so a crash mid-write never leaves it half written.
-fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]
@@ -2929,15 +2974,5 @@ mod tests {
         s.background = Background::History;
         let d = compute_demand(&s, Page::Processes, false, false, false);
         assert!(!d.processes && !d.paused);
-    }
-
-    #[test]
-    fn atomic_write_replaces() {
-        let dir = std::env::temp_dir().join(format!("tm-app-test-{}", std::process::id()));
-        let p = dir.join("settings.json");
-        write_atomic(&p, "{\"a\":1}").unwrap();
-        write_atomic(&p, "{\"a\":2}").unwrap();
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), "{\"a\":2}");
-        let _ = std::fs::remove_dir_all(dir);
     }
 }

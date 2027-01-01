@@ -123,9 +123,8 @@ pub fn listen() {
             Some(module.into()),
             None,
         );
-        // A copy running as administrator (restarted that way, or started by Ctrl+Shift+Esc in
-        // place of Task Manager) still hears launches and the installer's --quit, which run
-        // without it. Windows drops their messages unless it says so.
+        // A copy running as administrator still hears launches and the installer's --quit, which
+        // run without it. Windows drops their messages unless it says so.
         if let Ok(window) = window {
             let _ = ChangeWindowMessageFilterEx(window, WM_COPYDATA, MSGFLT_ALLOW, None);
         }

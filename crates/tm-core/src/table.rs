@@ -37,7 +37,7 @@ impl Section {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RowId {
     Section(Section),
-    /// Lower-case executable name of the program the group belongs to.
+    /// The program the group belongs to: its lower-case path, or its file name while that isn't known.
     Group(Arc<str>),
     Proc(ProcKey),
 }
@@ -350,11 +350,59 @@ fn lead_of(procs: &[ProcNow], by_pid: &HashMap<u32, usize>, i: usize) -> usize {
     i
 }
 
+/// Which program each process is, as the key of its group: the exe's whole path, since programs
+/// that have nothing to do with each other can share a file name (python.exe, update.exe) and
+/// ending a group ends all of it.
+struct Programs {
+    /// By lower-case file name: the path of the programs running under it, or `None` for several.
+    paths: HashMap<String, Option<Arc<str>>>,
+}
+
+impl Programs {
+    fn of(procs: &[ProcNow]) -> Programs {
+        let mut paths: HashMap<String, Option<Arc<str>>> = HashMap::new();
+        for p in procs {
+            let Some(path) = p.path() else { continue };
+            let path: Arc<str> = path.to_lowercase().into();
+            paths
+                .entry(p.name.to_lowercase())
+                .and_modify(|known| {
+                    if known.as_ref().is_some_and(|k| *k != path) {
+                        *known = None;
+                    }
+                })
+                .or_insert(Some(path));
+        }
+        Programs { paths }
+    }
+
+    /// Without a path it goes by its name. Paths are looked up just after a process appears: until
+    /// then it's with the only program running under that name, if there is just one, so that it
+    /// doesn't stand outside its group for a moment.
+    fn key(&self, p: &ProcNow) -> Arc<str> {
+        if let Some(path) = p.path() {
+            return path.to_lowercase().into();
+        }
+        let name = p.name.to_lowercase();
+        match self.paths.get(&name) {
+            Some(Some(path)) if p.meta.is_none() => path.clone(),
+            _ => name.into(),
+        }
+    }
+}
+
 /// The group `key` is shown under in the grouped view.
 pub fn group_key(procs: &[ProcNow], key: ProcKey) -> Option<Arc<str>> {
     let i = procs.iter().position(|p| p.key == key)?;
     let lead = lead_of(procs, &index_by_pid(procs), i);
-    Some(procs[lead].name.to_lowercase().into())
+    Some(Programs::of(procs).key(&procs[lead]))
+}
+
+/// The processes in the group `name`.
+pub fn group_members<'a>(procs: &'a [ProcNow], name: &str) -> Vec<&'a ProcNow> {
+    let by_pid = index_by_pid(procs);
+    let programs = Programs::of(procs);
+    procs.iter().enumerate().filter(|(i, p)| !hidden(p) && &*programs.key(&procs[lead_of(procs, &by_pid, *i)]) == name).map(|(_, p)| p).collect()
 }
 
 /// Lays out the table rows for `procs`.
@@ -376,8 +424,9 @@ fn build_list(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> {
 }
 
 fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> {
-    // Group by program (lower-case executable name), keeping first-seen order for stability.
+    // Group by program, keeping first-seen order for stability.
     let by_pid = index_by_pid(procs);
+    let programs = Programs::of(procs);
     let mut order: Vec<Arc<str>> = Vec::new();
     let mut groups: HashMap<Arc<str>, Vec<usize>> = HashMap::new();
     for (i, p) in procs.iter().enumerate() {
@@ -389,7 +438,7 @@ fn build_grouped(procs: &[ProcNow], q: &Query, m: Option<&Matcher>) -> Vec<Row> 
         if m.is_some_and(|m| !m.matches(p) && (lead == i || !m.matches(&procs[lead]))) {
             continue;
         }
-        let key: Arc<str> = procs[lead].name.to_lowercase().into();
+        let key = programs.key(&procs[lead]);
         groups
             .entry(key.clone())
             .or_insert_with(|| {
@@ -733,6 +782,41 @@ mod tests {
         let chrome = rows.iter().find(|r| matches!(r.kind, RowKind::Group { .. })).unwrap();
         assert_eq!(chrome.agg.unwrap().private_ws, 450_000);
         assert!(!chrome.expanded, "groups start collapsed");
+    }
+
+    fn at(mut p: ProcNow, path: &str) -> ProcNow {
+        p.meta = Some(Arc::new(ProcMeta { path: Some(path.into()), ..Default::default() }));
+        p
+    }
+
+    /// Ending a group ends all of it, so two programs that share a file name can't share a group.
+    #[test]
+    fn programs_with_the_same_file_name_are_separate_groups() {
+        let (one, two) = (r"C:\Tools\python.exe", r"C:\Users\Me\App\python.exe");
+        let mut procs = vec![
+            at(p(10, 0, "python.exe", 0.0, 1), one),
+            at(p(11, 0, "python.exe", 0.0, 1), r"c:\tools\Python.exe"),
+            at(p(20, 0, "python.exe", 0.0, 1), two),
+            at(p(21, 0, "python.exe", 0.0, 1), two),
+        ];
+        let t = HashSet::new();
+        let groups = |procs: &[ProcNow]| -> Vec<Vec<u32>> {
+            build(procs, &q(ViewMode::Grouped, Column::Pid, false, "", &t)).iter().filter(|r| matches!(r.kind, RowKind::Group { .. })).map(|r| members(r, procs)).collect()
+        };
+        let mut found = groups(&procs);
+        found.sort();
+        assert_eq!(found, vec![vec![10, 11], vec![20, 21]]);
+        assert_ne!(group_key(&procs, procs[0].key), group_key(&procs, procs[2].key));
+        assert_eq!(group_key(&procs, procs[0].key), group_key(&procs, procs[1].key));
+        // One that has just started has no path yet. With two programs it could be, it's neither.
+        procs.push(p(30, 0, "python.exe", 0.0, 1));
+        assert!(groups(&procs).iter().all(|g| !g.contains(&30)));
+        // With only one it could be, it doesn't jump out of the group for a moment.
+        procs.retain(|p| p.key.pid < 20 || p.key.pid == 30);
+        assert_eq!(groups(&procs), vec![vec![10, 11, 30]]);
+        // Once Windows has said it won't tell, it's on its own.
+        procs.last_mut().unwrap().meta = Some(Default::default());
+        assert!(groups(&procs).contains(&vec![10, 11]));
     }
 
     #[test]

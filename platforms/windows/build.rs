@@ -1,4 +1,5 @@
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=res/app.rc");
     println!("cargo:rerun-if-changed=res/app.manifest");
     println!("cargo:rerun-if-changed=res/app.ico");
@@ -19,4 +20,15 @@ fn main() {
     let rc_path = res_dir.join("app.rc");
     std::fs::write(&rc_path, rc).unwrap();
     embed_resource::compile(&rc_path, embed_resource::NONE).manifest_required().unwrap();
+    // Take every DLL the program names from Windows' own folder. See `src/system.rs`.
+    if std::env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|env| env == "msvc") {
+        println!("cargo:rustc-link-arg=/DEPENDENTLOADFLAG:0x800");
+        // These bring in others by name, without saying where from. Loaded when first used instead
+        // of before `main`, they do so after `main` has said it.
+        for dll in ["dxgi", "opengl32", "wtsapi32"] {
+            println!("cargo:rustc-link-arg=/DELAYLOAD:{dll}.dll");
+        }
+        println!("cargo:rustc-link-arg=delayimp.lib");
+        println!("cargo:rustc-link-arg=/IGNORE:4199"); // The tests may not use them.
+    }
 }

@@ -9,19 +9,19 @@ It's part of the Bero suite, next to Prism, Orbit and Spotlight: same font, same
 ## What it does
 
 - **Overview.** Live cards for CPU, memory, disks, GPU and network, plus a short list of plain facts worth knowing: memory nearly full, one program taking a big share of the CPU, a disk that has been flat out for a while, an app whose memory keeps growing, a drive running out of space. Every insight is computed from real readings; if there's nothing to say, it says nothing.
-- **Processes.** Grouped into apps, background processes and Windows processes, or shown as a parent/child tree, or as a flat list. An app built on WebView2 counts the engine processes it started, so its row shows what the whole app uses and not just its small host. Sort by any column, pick from 18 columns (GPU engine, command line, publisher, commit size and more), resize them, search as you type. Double-click a row for its details in any view. Memory reads as 2.03 GB, or as 2,080.4 MB if you'd rather every row compared in one unit. Rows hold still while your pointer is over the table, so the thing you're about to click doesn't jump away.
+- **Processes.** Grouped into apps, background processes and Windows processes, or shown as a parent/child tree, or as a flat list. An app built on WebView2 counts the engine processes it started, so its row shows what the whole app uses and not just its small host. Sort by any column, pick from 18 columns (GPU engine, publisher, commit size and more), resize them, search as you type. Double-click a row for its details in any view. Memory reads as 2.03 GB, or as 2,080.4 MB if you'd rather every row compared in one unit. Rows hold still while your pointer is over the table, so the thing you're about to click doesn't jump away.
 - **End task, gently.** End task asks a program to close the way its own close button would, so it can offer to save your work. If it doesn't close, you're told, and **Force end** is a separate, clearly marked step. Processes that would crash or sign you out of Windows (csrss, wininit, lsass and friends) are refused outright, and the check is repeated right before acting.
 - **Performance.** Graphs and the numbers behind them for each CPU (overall or per core), memory (in use, committed, cached, pools, speed, slots), every GPU and its engines, every disk (active time, response time, read and write speed) and every network adapter. The memory view can also clear the standby list, with an honest note about what that costs.
-- **Startup apps.** Everything that starts when you sign in: both Run keys, both Startup folders and Store apps' startup tasks. Sort and resize the columns, and filter by enabled or disabled and by where each one is registered. Disabling uses the same switch Windows Task Manager and Settings use, so nothing is ever deleted and you can turn it back on from any of the three.
+- **Startup apps.** What starts when you sign in: the Run keys, both Startup folders and Store apps' startup tasks. Sort and resize the columns, and filter by enabled or disabled and by where each one is registered. Disabling uses the same switch Windows Task Manager and Settings use, so nothing is ever deleted and you can turn it back on from any of the three. Scheduled tasks, one-time (RunOnce) entries and those set by an administrator's policy aren't listed.
 - **Services.** Start, stop and restart services and change their startup type, with a clear warning on the ones Windows relies on. Sort and resize the columns, and filter by running or stopped and by startup type.
-- **Compact monitor.** A small, rounded, always-on-top readout of the numbers you pick: FPS, 1% low FPS, frame time, CPU (with its temperature, when it can be read), memory, GPU and its temperature, GPU memory, disk and network. Make it see-through, or let clicks pass straight through it to whatever is underneath. While only the monitor is showing, the main window isn't drawn at all.
+- **Compact monitor.** A small, rounded, always-on-top readout of the numbers you pick: FPS, 1% low FPS, frame time, CPU (with its temperature, when it can be read), memory, GPU and its temperature, GPU memory, disk and network. Clicks can pass straight through it to whatever is underneath. While only the monitor is showing, the main window isn't drawn at all.
 - **FPS.** The frame rate of the app in front, counted from the same Windows graphics events Xbox Game Bar and PresentMon use. It works for DirectX 9 to 12, Vulkan and OpenGL games, and for browsers. It updates four times a second, and can also show the 1% low (how fast the slowest frames of the last five seconds ran) and the average frame time. Windows only allows it for programs running as administrator, so use **Run as administrator** in the sidebar, or start Pulse that way: it takes over from a copy that's running without it. The counting only runs while FPS is on screen.
 - **Tray.** Optional. Close to the tray, minimise to the tray, or let the window close the app like any other.
 - **Ctrl+Shift+Esc.** Optional. Turn on **Open with Ctrl+Shift+Esc** in Settings and Pulse opens wherever Task Manager would: Ctrl+Shift+Esc, the taskbar's menu, Ctrl+Alt+Del and `taskmgr`. Windows' links to Task Manager's startup apps open Pulse's Startup apps page. See [Opening with Ctrl+Shift+Esc](#opening-with-ctrlshiftesc) for how it works and how to undo it by hand.
 - **No admin prompt to start.** It runs with your normal rights. When something needs admin rights (ending a process another user owns, stopping a service), it asks Windows for them for that one action only, through the usual UAC prompt.
 - **Honest numbers.** If Windows doesn't report something on your PC, such as a temperature or a GPU's memory, it says so instead of showing a zero. CPU temperature is the usual one: Windows only reports it on PCs whose firmware has an ACPI thermal zone, which many desktop boards don't.
 - **CPU temperature and power, through PawnIO.** Reading the CPU's own sensor takes a kernel driver. This app won't install one, but if [PawnIO](https://pawnio.eu) is already there (LibreHardwareMonitor and OpenRGB install it, for example), Pulse uses it when you run it as administrator. That gives the CPU's temperature (Tctl on Ryzen) and its package power. PawnIO is signed, and it runs only signed modules that each allow a fixed list of reads. The two modules used here are built in, and only their read functions are called.
-- **Updates.** Shortly after it starts and once a day, Pulse asks GitHub whether there's a newer version. If there is, it downloads in the background and **Update to** the new version shows in the sidebar. One click installs it, and Pulse opens again a few seconds later. You can turn the check off in Settings.
+- **Updates.** Shortly after it starts and once a day, Pulse asks GitHub whether there's a newer version. If there is, it downloads in the background and **Update to** the new version shows in the sidebar. One click installs it, and Pulse opens again a few seconds later, with your normal rights. You can turn the check off in Settings.
 - **Settings.** System, dark or light theme; your Windows accent colour or one of several others; interface scale; refresh rate (0.5 to 5 s) and history length (1 to 10 minutes); whether to keep monitoring, keep only history, or pause while hidden.
 
 ## Keys
@@ -65,16 +65,20 @@ Windows keeps Ctrl+Shift+Esc for Task Manager, but it lets you choose a program 
 HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe
 ```
 
-that holds the path of Pulse's exe. A few things follow from that:
+that holds the path of a program. The setting is for the whole PC and Pulse installs into your own profile, so turning it on puts a copy of Pulse in `C:\Program Files\Beroris Pulse` for it. That copy opens yours. A few things follow from that:
 
-- Turning it on or off asks for administrator rights, because the setting is for the whole PC.
-- It applies to every account on the PC. Pulse installs into your own profile, so another account that can't open that folder gets no Task Manager at all while it's on.
-- Uninstalling Pulse turns it off first. A portable copy can't do that for you: turn it off before you move or delete the copy, or Ctrl+Shift+Esc will open nothing.
-- If Ctrl+Shift+Esc ever opens nothing, the setting points at a copy that has gone. Turn the switch on in any copy of Pulse to point it there, or delete the value yourself from an administrator terminal:
+- Turning it on or off asks for administrator rights.
+- It applies to every account on the PC. On an account that hasn't set it up, the copy in Program Files opens itself.
+- Pulse opens with your normal rights. For the frame rate and the CPU sensor, use **Run as administrator** in the sidebar.
+- If a newer version says it needs setting up again, turn it on once more in Settings, under Window.
+- Turning it off removes the copy in Program Files, and so does uninstalling Pulse. A portable copy can't do that for you: turn it off before you delete the copy.
+- If Ctrl+Shift+Esc ever opens nothing, turn the switch on again in any copy of Pulse, or delete the value yourself from an administrator terminal:
 
   ```
   reg delete "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe" /v Debugger /f
   ```
+
+  Then delete `C:\Program Files\Beroris Pulse`, if it's there.
 
 ## Running it from other tools
 

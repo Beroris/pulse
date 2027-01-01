@@ -32,7 +32,7 @@ use windows::Win32::System::Threading::GetActiveProcessorGroupCount;
 
 use crate::pdh;
 
-pub use procs::{Snapshot, account_name, enum_service_owners, enum_services, top_windows};
+pub use procs::{Snapshot, account_name, class_name, enum_service_owners, enum_services, is_desktop_class, top_windows};
 
 #[link(name = "ntdll", kind = "raw-dylib")]
 unsafe extern "system" {

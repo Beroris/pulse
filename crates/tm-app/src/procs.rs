@@ -149,7 +149,7 @@ impl Table {
                 RowId::Group(name) => {
                     let members: Vec<&ProcNow> = match place.get(id).map(|&i| &self.rows[i].kind) {
                         Some(RowKind::Group { members, .. }) => members.iter().map(|&i| &self.procs[i]).collect(),
-                        _ => self.procs.iter().filter(|p| table::group_key(&self.procs, p.key).is_some_and(|k| k == *name)).collect(),
+                        _ => table::group_members(&self.procs, name),
                     };
                     for p in members {
                         if seen.insert(p.key) {

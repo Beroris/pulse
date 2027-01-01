@@ -85,6 +85,9 @@ const
   ApprovedKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
   { Where the app's "Open with Ctrl+Shift+Esc" setting points Task Manager at it. }
   TaskManagerKey = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe';
+  { Which copy of Pulse the one in Program Files opens for this account (see taskmgr.rs). }
+  AppKey = 'Software\Pulse';
+  OpensValue = 'OpensForTaskManager';
 
 { Pulse runs Setup with /UPDATE when it updates itself. Setup then changes nothing but the
   app, and starts it again at the end. }
@@ -132,13 +135,22 @@ end;
 
 function OpensForTaskManager(): Boolean;
 var
-  Value: String;
+  Own, Value, Opens: String;
 begin
-  Result := RegQueryStringValue(HKLM64, TaskManagerKey, 'Debugger', Value) and (Pos(Lowercase(ExpandConstant('{app}\{#AppExe}')), Lowercase(Value)) > 0);
+  Result := False;
+  Own := Lowercase(ExpandConstant('{app}\{#AppExe}'));
+  if RegQueryStringValue(HKLM64, TaskManagerKey, 'Debugger', Value) then
+  begin
+    Value := Lowercase(Value);
+    if Pos(Own, Value) > 0 then
+      Result := True
+    else if Pos(Lowercase(ExpandConstant('{commonpf64}\Beroris Pulse\pulse.exe')), Value) > 0 then
+      Result := RegQueryStringValue(HKCU, AppKey, OpensValue, Opens) and (Lowercase(Opens) = Own);
+  end;
 end;
 
-{ If Ctrl+Shift+Esc opens this copy, gives it back to Task Manager first: once the exe is gone it
-  would open nothing. The setting is for the whole PC, so Windows asks for administrator rights. }
+{ If Ctrl+Shift+Esc opens this copy, gives it back to Task Manager first, which also removes the
+  copy in Program Files. The setting is for the whole PC, so Windows asks for administrator rights. }
 function InitializeUninstall(): Boolean;
 var
   Exe: String;
@@ -150,13 +162,13 @@ begin
   begin
     ShellExec('runas', Exe, '--admin-action task-manager off', '', SW_HIDE, ewWaitUntilTerminated, Code);
     if OpensForTaskManager() and not UninstallSilent() then
-      Result := MsgBox('Ctrl+Shift+Esc still opens {#AppName}, and would open nothing once it''s removed. To give it back to Task Manager, turn off "Open with Ctrl+Shift+Esc" in {#AppName}''s settings first.' #13#10#13#10 'Uninstall anyway?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+      Result := MsgBox('Ctrl+Shift+Esc still opens {#AppName}, and will open its copy in Program Files once this one is removed. To give it back to Task Manager, turn off "Open with Ctrl+Shift+Esc" in {#AppName}''s settings first.' #13#10#13#10 'Uninstall anyway?', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Settings: String;
+  Opens, Settings: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
@@ -165,6 +177,9 @@ begin
       other apps' startup entries and to services are the user's own choices, and stay. }
     RegDeleteValue(HKCU, RunKey, '{#AppName}');
     RegDeleteValue(HKCU, ApprovedKey, '{#AppName}');
+    if RegQueryStringValue(HKCU, AppKey, OpensValue, Opens) and (Lowercase(Opens) = Lowercase(ExpandConstant('{app}\{#AppExe}'))) then
+      RegDeleteValue(HKCU, AppKey, OpensValue);
+    RegDeleteKeyIfEmpty(HKCU, AppKey);
   end;
   Settings := ExpandConstant('{userappdata}\{#AppName}');
   if (CurUninstallStep = usPostUninstall) and DirExists(Settings) and not UninstallSilent() then

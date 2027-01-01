@@ -17,9 +17,10 @@ use windows::Win32::Foundation::{CloseHandle, E_ACCESSDENIED, FreeLibrary, HANDL
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, KEY_READ};
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
+use windows::Win32::UI::Shell::FOLDERID_ProgramFiles;
 use windows::core::{HRESULT, PCSTR, PCWSTR, s};
 
-use crate::util::{RegKey, wide};
+use crate::util::{self, RegKey, wide};
 
 static AMD_MODULE: &[u8] = include_bytes!("../../../../assets/pawnio/AMDFamily17.bin");
 static INTEL_MODULE: &[u8] = include_bytes!("../../../../assets/pawnio/IntelMSR.bin");
@@ -277,7 +278,7 @@ fn dll_path() -> Option<String> {
     let dir = RegKey::open(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO", KEY_READ)
         .and_then(|k| k.string("InstallLocation"))
         .filter(|d| !d.trim().is_empty())
-        .or_else(|| std::env::var("ProgramW6432").or_else(|_| std::env::var("ProgramFiles")).ok().map(|p| format!(r"{p}\PawnIO")))?;
+        .or_else(|| util::known_folder(&FOLDERID_ProgramFiles).map(|p| p.join("PawnIO").to_string_lossy().into_owned()))?;
     let path = format!(r"{}\PawnIOLib.dll", dir.trim_end_matches(['\\', '/']));
     std::path::Path::new(&path).is_file().then_some(path)
 }
